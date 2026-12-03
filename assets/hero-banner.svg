@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0c1e35"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="tgGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#29b6f6"/>
+      <stop offset="100%" stop-color="#0288d1"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="380" rx="22" fill="url(#bg)"/>
+  <circle cx="1050" cy="70" r="190" fill="#38bdf8" opacity="0.06"/>
+  <circle cx="160" cy="340" r="170" fill="#818cf8" opacity="0.07"/>
+
+  <!-- Left Title Block -->
+  <rect x="64" y="54" width="60" height="60" rx="16" fill="url(#tgGlow)"/>
+  <path d="M80 84l30-12-5 24-10-8-6 5 1-8 14-12-18 10z" fill="#ffffff"/>
+
+  <text x="142" y="86" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="40" font-weight="800">TeleCraft</text>
+  <text x="144" y="113" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="16" font-weight="500">Telegram Native UX Toolkit · TypeScript SDK · CLI · MCP Server</text>
+
+  <text x="64" y="166" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="22" font-weight="700">
+    Turn Plain Agent Replies into Full Native Telegram Experiences
+  </text>
+  <text x="64" y="198" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="15">
+    Live sendMessageDraft streaming · Collapsible thought traces · Status reactions · Progress bars · Approvals · Polls · Topics · Mini Apps
+  </text>
+
+  <!-- 3 Edition Pills -->
+  <g transform="translate(64,238)">
+    <rect width="205" height="84" rx="14" fill="#131c2e" stroke="#334155" stroke-width="1.2"/>
+    <text x="16" y="28" fill="#38bdf8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="13" font-weight="700">1. MINIMAL · 간결</text>
+    <text x="16" y="50" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="700">7 Tools</text>
+    <text x="16" y="70" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12">Thinking · Reactions · Rich MD</text>
+  </g>
+
+  <g transform="translate(285,238)">
+    <rect width="225" height="84" rx="14" fill="#15233a" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="16" y="28" fill="#34d399" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="13" font-weight="700">2. STANDARD · 중간 ⭐</text>
+    <text x="16" y="50" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="700">16 Tools</text>
+    <text x="16" y="70" fill="#cbd5e1" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12">+ Progress · Approvals · Media</text>
+  </g>
+
+  <g transform="translate(526,238)">
+    <rect width="215" height="84" rx="14" fill="#131c2e" stroke="#818cf8" stroke-width="1.3"/>
+    <text x="16" y="28" fill="#a78bfa" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="13" font-weight="700">3. FULL · 최대</text>
+    <text x="16" y="50" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="18" font-weight="700">24 Tools</text>
+    <text x="16" y="70" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12">+ Polls · Topics · Mini Apps</text>
+  </g>
+
+  <!-- Right Mock Telegram Card -->
+  <g transform="translate(778,52)">
+    <rect width="360" height="274" rx="18" fill="#17212b" stroke="#2b3a4b" stroke-width="1.4"/>
+    <rect x="16" y="16" width="328" height="34" rx="10" fill="#202d3b"/>
+    <text x="30" y="38" fill="#38bdf8" font-family="ui-monospace,Menlo,monospace" font-size="13" font-weight="700">🧠 Thinking · Draft #9182</text>
+
+    <rect x="16" y="62" width="328" height="62" rx="10" fill="#1f2c3a" stroke="#38bdf8" stroke-opacity="0.35"/>
+    <text x="28" y="83" fill="#cbd5e1" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12" font-weight="700">💭 Thought process (tap to expand)</text>
+    <text x="28" y="102" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="11.5">• Scanned pool.ts · Found timeout=0</text>
+    <text x="28" y="117" fill="#94a3b8" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="11.5">• Verified fix with 14/14 unit tests</text>
+
+    <text x="18" y="149" fill="#e2e8f0" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="13" font-weight="600">📊 Deploy Progress · ███████░░░ 75%</text>
+    <text x="18" y="171" fill="#34d399" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12">✅ Build &amp; Tests   ⏳ Canary 50%</text>
+
+    <rect x="16" y="192" width="158" height="34" rx="9" fill="#1e3a2f" stroke="#22c55e" stroke-opacity="0.6"/>
+    <text x="95" y="214" text-anchor="middle" fill="#86efac" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12.5" font-weight="700">✅ Approve</text>
+
+    <rect x="186" y="192" width="158" height="34" rx="9" fill="#3b1d26" stroke="#ef4444" stroke-opacity="0.6"/>
+    <text x="265" y="214" text-anchor="middle" fill="#fca5a5" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="12.5" font-weight="700">❌ Reject</text>
+
+    <rect x="16" y="236" width="328" height="24" rx="8" fill="#0f172a"/>
+    <text x="30" y="252" fill="#94a3b8" font-family="ui-monospace,Menlo,monospace" font-size="11">Reaction: 👀  →  ✅   |   Mini App Ready</text>
+  </g>
+
+  <rect x="64" y="346" width="1074" height="4" rx="2" fill="url(#accent)" opacity="0.85"/>
+</svg>

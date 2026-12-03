@@ -1,0 +1,74 @@
+{
+  "name": "telecraft",
+  "version": "0.1.0",
+  "description": "Telegram Native UX Toolkit, SDK, CLI & MCP Server for AI Agents — live thinking/streaming, collapsible thought traces, status reactions, progress cards, interactive approvals, polls, forum topics, media, and Mini Apps.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/server.d.ts",
+      "import": "./dist/mcp/server.js"
+    }
+  },
+  "bin": {
+    "telecraft": "./dist/cli/index.js",
+    "telecraft-mcp": "./dist/mcp/index.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "AGENT_PLAYBOOK.md",
+    "AGENT_SETUP.md",
+    "README.md",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sovit79/telecraft.git"
+  },
+  "homepage": "https://github.com/sovit79/telecraft#readme",
+  "bugs": {
+    "url": "https://github.com/sovit79/telecraft/issues"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli/index.ts",
+    "init": "tsx src/cli/index.ts init",
+    "profiles": "tsx src/cli/index.ts profiles",
+    "mcp": "tsx src/mcp/index.ts",
+    "demo": "tsx src/cli/index.ts demo",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "telegram",
+    "telegram-bot",
+    "grammy",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "streaming",
+    "sendMessageDraft",
+    "mini-app",
+    "ux"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "grammy": "^1.48.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.0"
+  }
+}

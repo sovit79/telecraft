@@ -1,0 +1,8 @@
+{
+  "profile": "standard",
+  "defaultChatId": "",
+  "polling": true,
+  "streamIntervalMs": 650,
+  "miniAppPort": 4820,
+  "miniAppPublicUrl": ""
+}
