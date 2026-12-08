@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 2400px;
+    height: 1040px;
+    overflow: hidden;
+    background: #0A1628;
+    font-family: "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
+  }
+  svg {
+    display: block;
+    width: 2400px;
+    height: 1040px;
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1040" width="2400" height="1040">
+  <defs>
+    <linearGradient id="arrowOrange" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF8C1A" />
+      <stop offset="100%" stop-color="#FFB347" />
+    </linearGradient>
+    <marker id="headOrange" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M 0 1 L 11 6 L 0 11 z" fill="#FFB347" />
+    </marker>
+    <marker id="headCyan" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M 0 1 L 11 6 L 0 11 z" fill="#2EC4D6" />
+    </marker>
+    <pattern id="diagGrid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#16233A" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect width="2400" height="1040" fill="#0A1628" />
+  <rect width="2400" height="1040" fill="url(#diagGrid)" opacity="0.6" />
+
+  <!-- Header -->
+  <text x="80" y="92" fill="#E8EEF7" font-size="42" font-weight="700">TeleCraft v0.2.0 Architecture</text>
+  <text x="80" y="136" fill="#8FA3BF" font-size="23">3-Tier MCP Profile · Serialized Thinking Stream · Group-Safe Approvals · HMAC-Verified Mini App Bridge</text>
+
+  <!-- Column 1: AI Agents -->
+  <g transform="translate(80, 210)">
+    <rect width="340" height="540" rx="20" fill="#101E33" stroke="#2E4A6F" stroke-width="2.5" />
+    <rect x="0" y="0" width="340" height="64" rx="20" fill="#16233A" />
+    <text x="28" y="42" fill="#2EC4D6" font-size="24" font-weight="700">1. AI Agents / SDK</text>
+
+    <rect x="26" y="92" width="288" height="92" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="42" y="130" fill="#E8EEF7" font-size="20" font-weight="700">MCP Clients (stdio)</text>
+    <text x="42" y="160" fill="#8FA3BF" font-size="14.5">Claude · Cursor · Hermes · OpenClaw</text>
+
+    <rect x="26" y="206" width="288" height="92" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="42" y="244" fill="#E8EEF7" font-size="20" font-weight="700">TypeScript SDK</text>
+    <text x="42" y="274" fill="#8FA3BF" font-size="14.5">import { TeleCraft } from "telecraft"</text>
+
+    <rect x="26" y="320" width="288" height="190" rx="14" fill="#0A1628" stroke="#FF8C1A" stroke-width="2" />
+    <text x="42" y="358" fill="#FFB347" font-size="19" font-weight="700">3-Tier Edition Filter</text>
+    <text x="42" y="394" fill="#E8EEF7" font-size="15.5">• Minimal (7 tools, send-only)</text>
+    <text x="42" y="426" fill="#E8EEF7" font-size="15.5">• Standard (16 tools, default)</text>
+    <text x="42" y="458" fill="#E8EEF7" font-size="15.5">• Full (24 tools + Mini Apps)</text>
+    <text x="42" y="490" fill="#8FA3BF" font-size="14.5">Annotations + isError hints</text>
+  </g>
+
+  <!-- Column 2: UX Modules -->
+  <g transform="translate(520, 210)">
+    <rect width="580" height="540" rx="20" fill="#101E33" stroke="#FF8C1A" stroke-width="2.5" />
+    <rect x="0" y="0" width="580" height="64" rx="20" fill="#16233A" />
+    <text x="28" y="42" fill="#FFB347" font-size="24" font-weight="700">2. TeleCraft Native UX Modules</text>
+
+    <rect x="26" y="90" width="528" height="96" rx="14" fill="#16233A" stroke="#2E4A6F" stroke-width="1.5" />
+    <text x="46" y="124" fill="#E8EEF7" font-size="20" font-weight="700">ThinkingManager (Live Stream)</text>
+    <text x="46" y="152" fill="#8FA3BF" font-size="16.5">Trailing flush · Per-session queue · stop_generation · Heartbeat TTL</text>
+    <text x="46" y="174" fill="#2EC4D6" font-size="15.5">sendMessageDraft (API 9.3+) + auto editMessageText fallback</text>
+
+    <rect x="26" y="202" width="256" height="106" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="44" y="236" fill="#E8EEF7" font-size="19" font-weight="700">InteractiveUI</text>
+    <text x="44" y="264" fill="#8FA3BF" font-size="15.5">Approvals · Choice Grids</text>
+    <text x="44" y="288" fill="#FFB347" font-size="15.5">allowedUserIds · Inline Fields</text>
+
+    <rect x="298" y="202" width="256" height="106" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="316" y="236" fill="#E8EEF7" font-size="19" font-weight="700">Progress &amp; Media</text>
+    <text x="316" y="264" fill="#8FA3BF" font-size="15.5">Live Progress Bar Cards</text>
+    <text x="316" y="288" fill="#2EC4D6" font-size="15.5">Buffer/Base64 · Safe Captions</text>
+
+    <rect x="26" y="324" width="256" height="96" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="44" y="358" fill="#E8EEF7" font-size="19" font-weight="700">Markdown &amp; Chunker</text>
+    <text x="44" y="386" fill="#8FA3BF" font-size="15.5">CJK/Emoji Table Alignment</text>
+    <text x="44" y="408" fill="#8FA3BF" font-size="15.5">Tag-safe 4000 / 1020 split</text>
+
+    <rect x="298" y="324" width="256" height="96" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="316" y="358" fill="#E8EEF7" font-size="19" font-weight="700">Polls &amp; Topics</text>
+    <text x="316" y="386" fill="#8FA3BF" font-size="15.5">Quizzes · Multi-Vote Polls</text>
+    <text x="316" y="408" fill="#8FA3BF" font-size="15.5">Forum Topic Workspaces</text>
+
+    <rect x="26" y="436" width="528" height="82" rx="14" fill="#0A1628" stroke="#2EC4D6" stroke-width="1.8" />
+    <text x="44" y="470" fill="#2EC4D6" font-size="18.5" font-weight="700">RuntimeState (Optional JSON Disk Persistence)</text>
+    <text x="44" y="498" fill="#8FA3BF" font-size="14.8">&gt;64B callback short-IDs (tc:hash) + LRU progress cards survive restarts</text>
+  </g>
+
+  <!-- Column 3: Delivery & Mini App -->
+  <g transform="translate(1200, 210)">
+    <rect width="540" height="540" rx="20" fill="#101E33" stroke="#2EC4D6" stroke-width="2.5" />
+    <rect x="0" y="0" width="540" height="64" rx="20" fill="#16233A" />
+    <text x="28" y="42" fill="#2EC4D6" font-size="24" font-weight="700">3. Delivery &amp; Mini App Server</text>
+
+    <rect x="26" y="92" width="488" height="190" rx="14" fill="#16233A" stroke="#2E4A6F" stroke-width="1.5" />
+    <text x="46" y="128" fill="#E8EEF7" font-size="21" font-weight="700">ChatRateLimiter + grammY Client</text>
+    <text x="46" y="162" fill="#8FA3BF" font-size="17">• Per-chat serialization + global 30 req/s pacing</text>
+    <text x="46" y="192" fill="#8FA3BF" font-size="17">• Auto HTTP 429 retry_after &amp; 5xx/network backoff</text>
+    <text x="46" y="222" fill="#8FA3BF" font-size="17">• HTML entity parse fallback on send, edit &amp; draft</text>
+    <text x="46" y="252" fill="#FFB347" font-size="17">• protect_content &amp; disable_notification flags</text>
+
+    <rect x="26" y="306" width="488" height="210" rx="14" fill="#16233A" stroke="#FF8C1A" stroke-width="2" />
+    <text x="46" y="342" fill="#FFB347" font-size="21" font-weight="700">MiniAppServer (/app/:id + /api/submit)</text>
+    <text x="46" y="376" fill="#E8EEF7" font-size="17">• 4 Templates: Artifact · Form · Diff · Dashboard</text>
+    <text x="46" y="406" fill="#2EC4D6" font-size="17">• Telegram initData HMAC-SHA256 verification</text>
+    <text x="46" y="436" fill="#8FA3BF" font-size="17">• Per-app submit token + CSP + XSS-safe JSON</text>
+    <text x="46" y="466" fill="#8FA3BF" font-size="17">• Direct launch({ wait: true }) → EventHub bridge</text>
+    <text x="46" y="496" fill="#8FA3BF" font-size="16">Works seamlessly from inline web_app buttons</text>
+  </g>
+
+  <!-- Column 4: Telegram -->
+  <g transform="translate(1840, 210)">
+    <rect width="480" height="540" rx="20" fill="#101E33" stroke="#2E4A6F" stroke-width="2.5" />
+    <rect x="0" y="0" width="480" height="64" rx="20" fill="#16233A" />
+    <text x="28" y="42" fill="#E8EEF7" font-size="24" font-weight="700">4. Telegram Bot API 9.3+</text>
+
+    <rect x="26" y="96" width="428" height="90" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="46" y="132" fill="#2EC4D6" font-size="20" font-weight="700">Streaming Drafts &amp; Quotes</text>
+    <text x="46" y="162" fill="#8FA3BF" font-size="16.5">sendMessageDraft · &lt;blockquote expandable&gt;</text>
+
+    <rect x="26" y="206" width="428" height="90" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="46" y="242" fill="#FFB347" font-size="20" font-weight="700">Interactive Cards &amp; Polls</text>
+    <text x="46" y="272" fill="#8FA3BF" font-size="16.5">InlineKeyboards · Reactions · Forum Topics</text>
+
+    <rect x="26" y="316" width="428" height="90" rx="14" fill="#16233A" stroke="#2A3A55" stroke-width="1.5" />
+    <text x="46" y="352" fill="#E8EEF7" font-size="20" font-weight="700">Telegram Mini Apps (WebApp)</text>
+    <text x="46" y="382" fill="#8FA3BF" font-size="16.5">Themed sheet + MainButton + signed initData</text>
+
+    <rect x="26" y="426" width="428" height="90" rx="14" fill="#0A1628" stroke="#2EC4D6" stroke-width="1.5" />
+    <text x="46" y="462" fill="#2EC4D6" font-size="20" font-weight="700">Incoming Updates</text>
+    <text x="46" y="492" fill="#8FA3BF" font-size="16.5">Long Polling OR Webhook (handleUpdate)</text>
+  </g>
+
+  <!-- Forward arrows (solid stroke avoids SVG 0-height gradient bounding box bug) -->
+  <g stroke="#FF8C1A" stroke-width="5" fill="none" marker-end="url(#headOrange)">
+    <line x1="422" y1="450" x2="508" y2="450" />
+    <line x1="1102" y1="450" x2="1188" y2="450" />
+    <line x1="1742" y1="450" x2="1828" y2="450" />
+  </g>
+
+  <!-- Bottom Return Loop: EventHub -->
+  <g transform="translate(80, 815)">
+    <rect width="2240" height="145" rx="20" fill="#101E33" stroke="#2EC4D6" stroke-width="2" />
+    <text x="36" y="52" fill="#2EC4D6" font-size="24" font-weight="700">EventHub (Bidirectional Feedback Loop)</text>
+    <text x="36" y="92" fill="#E8EEF7" font-size="19">Captures: message · edited_message · callback_query (auto-resolved short IDs) · reaction · poll_answer · web_app_data · stop_generation</text>
+    <text x="36" y="124" fill="#8FA3BF" font-size="17">Supports both long polling (startPolling) and serverless webhooks (handleUpdate) · Resolves promise waiters &amp; MiniApp submissions cleanly</text>
+  </g>
+
+  <!-- Vertical dashed return arrows -->
+  <g stroke="#2EC4D6" stroke-width="3.5" stroke-dasharray="10 8" fill="none" marker-end="url(#headCyan)">
+    <path d="M 2080 750 V 810" />
+    <path d="M 1470 750 V 810" />
+    <path d="M 810 815 V 756" />
+    <path d="M 250 815 V 756" />
+  </g>
+</svg>
+</body>
+</html>

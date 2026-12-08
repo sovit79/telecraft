@@ -8,6 +8,7 @@ import type { RuntimeState } from "../runtime/state.js";
 import type {
   ApprovalOptions,
   ApprovalResult,
+  CallbackQueryCapturedEvent,
   CardOptions,
   ChatId,
   ChoiceOptions,
@@ -32,9 +33,23 @@ export function renderCardHtml(opts: CardOptions): string {
 
   if (opts.fields && opts.fields.length > 0) {
     parts.push("");
+    let inlineBuf: string[] = [];
+    const flushInline = () => {
+      if (inlineBuf.length > 0) {
+        parts.push(`• ${inlineBuf.join("  ·  ")}`);
+        inlineBuf = [];
+      }
+    };
     for (const f of opts.fields) {
-      parts.push(`• <b>${escapeHtml(f.label)}:</b> ${escapeHtml(f.value)}`);
+      const rendered = `<b>${escapeHtml(f.label)}:</b> ${escapeHtml(f.value)}`;
+      if (f.inline) {
+        inlineBuf.push(rendered);
+      } else {
+        flushInline();
+        parts.push(`• ${rendered}`);
+      }
     }
+    flushInline();
   }
 
   if (opts.details) {
@@ -65,6 +80,60 @@ export class InteractiveUI {
     private readonly getDefaultChatId: () => ChatId | undefined
   ) {}
 
+  /**
+   * Wait for an authorized callback_query matching the prompt prefix.
+   * Unauthorized users receive a polite toast and the waiter continues until timeout.
+   */
+  private async waitForAuthorizedCallback(params: {
+    chatId: ChatId;
+    messageId: number;
+    prefix: string;
+    allowedUserIds?: number[];
+    timeoutMs: number;
+  }): Promise<{ event?: CallbackQueryCapturedEvent; timedOut: boolean }> {
+    const allowedSet =
+      params.allowedUserIds && params.allowedUserIds.length > 0
+        ? new Set(params.allowedUserIds)
+        : null;
+    const deadline = Date.now() + params.timeoutMs;
+
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        return { timedOut: true };
+      }
+
+      const res = await this.events.waitForEvent(
+        {
+          types: ["callback_query"],
+          chatId: params.chatId,
+          messageId: params.messageId,
+          callbackPrefix: params.prefix
+        },
+        remaining
+      );
+
+      if (res.timedOut || !res.event || res.event.type !== "callback_query") {
+        return { timedOut: true };
+      }
+
+      if (allowedSet && (!res.event.user || !allowedSet.has(res.event.user.id))) {
+        try {
+          await this.client.callWithRetry(params.chatId, () =>
+            this.client.api.answerCallbackQuery(res.event!.type === "callback_query" ? res.event!.callbackQueryId : "", {
+              text: "⛔ Only authorized users can respond to this prompt."
+            })
+          );
+        } catch {
+          // ignore expired or synthetic callback query ids
+        }
+        continue;
+      }
+
+      return { event: res.event, timedOut: false };
+    }
+  }
+
   async sendCard(opts: CardOptions): Promise<{ chatId: ChatId; messageId: number }> {
     const chatId = requireChatId(opts.chatId, this.getDefaultChatId());
     const html = renderCardHtml(opts);
@@ -81,7 +150,9 @@ export class InteractiveUI {
           ? { reply_to_message_id: opts.replyToMessageId }
           : {}),
         ...(isLast && markup ? { reply_markup: markup } : {}),
-        ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {})
+        ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {}),
+        ...(opts.protectContent ? { protect_content: true } : {}),
+        ...(opts.disableNotification ? { disable_notification: true } : {})
       });
       if (isFirst) firstMessageId = sent.message_id;
     }
@@ -130,6 +201,8 @@ export class InteractiveUI {
     const sent = await this.client.safeSendHtml(chatId, baseHtml, {
       ...(opts.threadId !== undefined ? { message_thread_id: opts.threadId } : {}),
       ...(opts.replyToMessageId !== undefined ? { reply_to_message_id: opts.replyToMessageId } : {}),
+      ...(opts.protectContent ? { protect_content: true } : {}),
+      ...(opts.disableNotification ? { disable_notification: true } : {}),
       reply_markup: buildInlineKeyboard(rows, this.state)
     });
 
@@ -143,17 +216,15 @@ export class InteractiveUI {
       };
     }
 
-    const res = await this.events.waitForEvent(
-      {
-        types: ["callback_query"],
-        chatId,
-        messageId: sent.message_id,
-        callbackPrefix: prefix
-      },
-      opts.timeoutMs ?? 120_000
-    );
+    const res = await this.waitForAuthorizedCallback({
+      chatId,
+      messageId: sent.message_id,
+      prefix,
+      allowedUserIds: opts.allowedUserIds,
+      timeoutMs: opts.timeoutMs ?? 120_000
+    });
 
-    if (res.timedOut || !res.event || res.event.type !== "callback_query") {
+    if (res.timedOut || !res.event) {
       if (opts.resolveUpdateMode !== "keep") {
         await this.client.safeEditHtml(
           chatId,
@@ -177,7 +248,7 @@ export class InteractiveUI {
 
     try {
       await this.client.callWithRetry(chatId, () =>
-        this.client.api.answerCallbackQuery(res.event!.type === "callback_query" ? res.event!.callbackQueryId : "", {
+        this.client.api.answerCallbackQuery(res.event!.callbackQueryId, {
           text: toast
         })
       );
@@ -232,6 +303,8 @@ export class InteractiveUI {
     const sent = await this.client.safeSendHtml(chatId, baseHtml, {
       ...(opts.threadId !== undefined ? { message_thread_id: opts.threadId } : {}),
       ...(opts.replyToMessageId !== undefined ? { reply_to_message_id: opts.replyToMessageId } : {}),
+      ...(opts.protectContent ? { protect_content: true } : {}),
+      ...(opts.disableNotification ? { disable_notification: true } : {}),
       reply_markup: buildInlineKeyboard(rows, this.state)
     });
 
@@ -243,22 +316,22 @@ export class InteractiveUI {
       };
     }
 
-    const res = await this.events.waitForEvent(
-      {
-        types: ["callback_query"],
-        chatId,
-        messageId: sent.message_id,
-        callbackPrefix: prefix
-      },
-      opts.timeoutMs ?? 120_000
-    );
+    const res = await this.waitForAuthorizedCallback({
+      chatId,
+      messageId: sent.message_id,
+      prefix,
+      allowedUserIds: opts.allowedUserIds,
+      timeoutMs: opts.timeoutMs ?? 120_000
+    });
 
-    if (res.timedOut || !res.event || res.event.type !== "callback_query") {
-      await this.client.safeEditHtml(
-        chatId,
-        sent.message_id,
-        `${baseHtml}\n\n⏱️ <i>Selection timed out.</i>`
-      );
+    if (res.timedOut || !res.event) {
+      if (opts.resolveUpdateMode !== "keep") {
+        await this.client.safeEditHtml(
+          chatId,
+          sent.message_id,
+          `${baseHtml}\n\n⏱️ <i>Selection timed out.</i>`
+        );
+      }
       return {
         messageId: sent.message_id,
         chatId,
@@ -272,7 +345,7 @@ export class InteractiveUI {
 
     try {
       await this.client.callWithRetry(chatId, () =>
-        this.client.api.answerCallbackQuery(res.event!.type === "callback_query" ? res.event!.callbackQueryId : "", {
+        this.client.api.answerCallbackQuery(res.event!.callbackQueryId, {
           text: `Selected: ${selectedLabel}`
         })
       );
@@ -280,12 +353,14 @@ export class InteractiveUI {
       // ignore in synthetic tests
     }
 
-    const actor = formatActor(res.event.user);
-    await this.client.safeEditHtml(
-      chatId,
-      sent.message_id,
-      `${baseHtml}\n\n✅ <b>Selected:</b> ${escapeHtml(selectedLabel)} (by ${escapeHtml(actor)})`
-    );
+    if (opts.resolveUpdateMode !== "keep") {
+      const actor = formatActor(res.event.user);
+      await this.client.safeEditHtml(
+        chatId,
+        sent.message_id,
+        `${baseHtml}\n\n✅ <b>Selected:</b> ${escapeHtml(selectedLabel)} (by ${escapeHtml(actor)})`
+      );
+    }
 
     return {
       messageId: sent.message_id,

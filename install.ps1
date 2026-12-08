@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $RepoUrl = if ($env:TELECRAFT_REPO) { $env:TELECRAFT_REPO } else { "https://github.com/sovit79/telecraft.git" }
 $TargetDir = if ($env:TELECRAFT_DIR) { $env:TELECRAFT_DIR } else { "telecraft" }

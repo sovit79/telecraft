@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { ReactionType, User } from "@grammyjs/types";
+import type { ReactionType, Update, User } from "@grammyjs/types";
 import type { TeleCraftBot } from "../client/bot.js";
 import type { Logger } from "../logger.js";
 import type {
@@ -205,6 +205,25 @@ export class EventHub {
       await next();
     });
 
+    bot.on("edited_message", async (ctx, next) => {
+      const msg = ctx.editedMessage;
+      if (msg) {
+        const text = msg.text ?? msg.caption ?? "";
+        this.pushEvent({
+          eventId: crypto.randomUUID(),
+          type: "edited_message",
+          chatId: msg.chat.id,
+          threadId: msg.message_thread_id,
+          messageId: msg.message_id,
+          text,
+          editDate: msg.edit_date,
+          user: mapUser(msg.from),
+          timestamp: Date.now()
+        });
+      }
+      await next();
+    });
+
     bot.use(async (ctx, next) => {
       const rawUpdate = ctx.update as unknown as Record<string, unknown>;
       const stopped = rawUpdate.stopped_message_generation as
@@ -314,9 +333,34 @@ export class EventHub {
           this.waiters.delete(waiter);
           resolve({ timedOut: true });
         }, timeoutMs);
+        if (typeof waiter.timer.unref === "function") {
+          waiter.timer.unref();
+        }
       }
       this.waiters.add(waiter);
     });
+  }
+
+  /**
+   * Feed a raw Telegram Webhook Update directly into grammY middleware & EventHub.
+   * Ideal for serverless / reverse-proxy webhook deployments without long polling.
+   */
+  async handleUpdate(rawUpdate: Update): Promise<void> {
+    if (!this.client.bot.isInited()) {
+      await this.client.bot.init();
+    }
+    await this.client.bot.handleUpdate(rawUpdate);
+  }
+
+  /**
+   * Cancel all pending event waiters cleanly (used during shutdown).
+   */
+  clearWaiters(): void {
+    for (const waiter of [...this.waiters]) {
+      if (waiter.timer) clearTimeout(waiter.timer);
+      this.waiters.delete(waiter);
+      waiter.resolve({ timedOut: true });
+    }
   }
 
   /**
@@ -351,6 +395,7 @@ export class EventHub {
   }
 
   async stopPolling(): Promise<void> {
+    this.clearWaiters();
     if (!this.pollingActive) return;
     this.pollingActive = false;
     await this.client.bot.stop();

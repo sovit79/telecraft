@@ -121,4 +121,61 @@ describe("InteractiveUI & RuntimeState", () => {
     const edited = calls.find((c) => c.method === "editMessageText");
     expect(String(edited?.payload.text)).toContain("timed out");
   });
+
+  it("enforces allowedUserIds on askApproval and renders inline fields side-by-side", async () => {
+    const { tg, calls } = createMockTeleCraft();
+
+    const approvalPromise = tg.ui.askApproval({
+      title: "Deploy to Prod?",
+      fields: [
+        { label: "Env", value: "prod", inline: true },
+        { label: "Region", value: "ap-northeast-2", inline: true },
+        { label: "Owner", value: "@alice" }
+      ],
+      allowedUserIds: [42],
+      wait: true,
+      timeoutMs: 5000
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+
+    const sent = calls.find((c) => c.method === "sendMessage");
+    expect(String(sent?.payload.text)).toContain("• <b>Env:</b> prod  ·  <b>Region:</b> ap-northeast-2");
+    expect(String(sent?.payload.text)).toContain("• <b>Owner:</b> @alice");
+
+    const markup = sent?.payload.reply_markup as {
+      inline_keyboard: Array<Array<{ callback_data?: string }>>;
+    };
+    const approveData = markup.inline_keyboard[0][0].callback_data!;
+
+    // Unauthorized user clicks first -> should receive denial toast and keep waiting
+    tg.events.injectEvent({
+      type: "callback_query",
+      chatId: -100555,
+      messageId: 201,
+      callbackQueryId: "cbq_unauth",
+      data: approveData,
+      user: { id: 999, username: "mallory" }
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Authorized user clicks -> should resolve
+    tg.events.injectEvent({
+      type: "callback_query",
+      chatId: -100555,
+      messageId: 201,
+      callbackQueryId: "cbq_auth",
+      data: approveData,
+      user: { id: 42, username: "alice" }
+    });
+
+    const result = await approvalPromise;
+    expect(result.approved).toBe(true);
+    expect(result.user?.id).toBe(42);
+
+    const answers = calls.filter((c) => c.method === "answerCallbackQuery");
+    expect(answers.some((a) => String(a.payload.text).includes("Only authorized users"))).toBe(true);
+    expect(answers.some((a) => String(a.payload.text).includes("Approved!"))).toBe(true);
+  });
 });

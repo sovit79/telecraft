@@ -34,6 +34,50 @@ export function buildExpandableQuote(title: string, body: string): string {
   return `<blockquote expandable><b>${cleanTitle}</b>\n${cleanBody}</blockquote>`;
 }
 
+function isWideCodePoint(cp: number): boolean {
+  return (
+    cp >= 0x1100 &&
+    (cp <= 0x115f || // Hangul Jamo
+      cp === 0x2329 ||
+      cp === 0x232a ||
+      (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) || // CJK Radicals .. Yi
+      (cp >= 0xac00 && cp <= 0xd7a3) || // Hangul Syllables
+      (cp >= 0xf900 && cp <= 0xfaff) || // CJK Compatibility Ideographs
+      (cp >= 0xfe10 && cp <= 0xfe19) ||
+      (cp >= 0xfe30 && cp <= 0xfe6f) ||
+      (cp >= 0xff00 && cp <= 0xff60) || // Fullwidth Forms
+      (cp >= 0xffe0 && cp <= 0xffe6) ||
+      (cp >= 0x1f300 && cp <= 0x1fbff) || // Emoji & Symbols
+      (cp >= 0x20000 && cp <= 0x3fffd))
+  );
+}
+
+/**
+ * Compute approximate terminal/monospace display column width (CJK & Emoji = 2, ASCII = 1).
+ */
+export function displayWidth(text: string): number {
+  let width = 0;
+  for (const ch of String(text ?? "")) {
+    const cp = ch.codePointAt(0);
+    if (cp === undefined) continue;
+    // Skip zero-width joiners / variation selectors / combining marks
+    if (
+      cp === 0x200d ||
+      (cp >= 0xfe00 && cp <= 0xfe0f) ||
+      (cp >= 0x0300 && cp <= 0x036f)
+    ) {
+      continue;
+    }
+    width += isWideCodePoint(cp) ? 2 : 1;
+  }
+  return width;
+}
+
+function padDisplayEnd(text: string, targetWidth: number): string {
+  const w = displayWidth(text);
+  return w >= targetWidth ? text : text + " ".repeat(targetWidth - w);
+}
+
 function formatMarkdownTable(lines: string[]): string {
   const rows = lines
     .map((line) =>
@@ -54,11 +98,11 @@ function formatMarkdownTable(lines: string[]): string {
   if (rows.length === 0) return "";
   const colCount = Math.max(...rows.map((r) => r.length));
   const widths = Array.from({ length: colCount }, (_, col) =>
-    Math.max(...rows.map((r) => (r[col] ?? "").length), 1)
+    Math.max(...rows.map((r) => displayWidth(r[col] ?? "")), 1)
   );
 
   const formattedRows = rows.map((row) =>
-    Array.from({ length: colCount }, (_, col) => (row[col] ?? "").padEnd(widths[col])).join(" | ")
+    Array.from({ length: colCount }, (_, col) => padDisplayEnd(row[col] ?? "", widths[col])).join(" | ")
   );
   if (formattedRows.length > 1) {
     const sep = widths.map((w) => "-".repeat(w)).join("-+-");
@@ -70,13 +114,17 @@ function formatMarkdownTable(lines: string[]): string {
 function convertInlineFormatting(escapedLine: string, inlineCodes: string[]): string {
   let out = escapedLine;
 
-  // Links: [label](https://...)
-  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|tg:\/\/[^\s)]+)\)/g, (_m, label, url) => {
-    return `<a href="${url}">${label}</a>`;
-  });
+  // Links: [label](https://...) — supports single-level balanced parens (e.g. Wikipedia URLs)
+  out = out.replace(
+    /\[([^\]]+)\]\(((?:https?:\/\/|tg:\/\/)(?:[^\s()]+|\([^\s()]*\))+)\)/g,
+    (_m, label, url) => `<a href="${url}">${label}</a>`
+  );
 
   // Spoilers: ||hidden||
   out = out.replace(/\|\|(.+?)\|\|/g, "<tg-spoiler>$1</tg-spoiler>");
+
+  // Bold + Italic: ***text***
+  out = out.replace(/\*\*\*(.+?)\*\*\*/g, "<b><i>$1</i></b>");
 
   // Bold: **text** or __text__
   out = out.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
@@ -85,8 +133,9 @@ function convertInlineFormatting(escapedLine: string, inlineCodes: string[]): st
   // Strikethrough: ~~text~~
   out = out.replace(/~~(.+?)~~/g, "<s>$1</s>");
 
-  // Italic: *text* (avoid matching inside already-created tags or lone asterisks)
+  // Italic: *text* or word-boundary-safe _text_ (avoids snake_case_identifiers)
   out = out.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, "$1<i>$2</i>");
+  out = out.replace(/(^|[^\w\\])_([^_\n]+?)_(?![\w])/g, "$1<i>$2</i>");
 
   // Restore inline code placeholders
   out = out.replace(/\u0000INLINECODE(\d+)\u0000/g, (_m, idx) => inlineCodes[Number(idx)] ?? "");
@@ -109,18 +158,21 @@ export function markdownToTelegramHtml(md: string): string {
     return `\u0000BLOCK${id}\u0000`;
   };
 
-  // 1. Extract <thinking>...</thinking> blocks into expandable blockquotes
-  let text = input.replace(/<thinking>([\s\S]*?)<\/thinking>/gi, (_m, inner) => {
-    return stashBlock(buildExpandableQuote("💭 Thought process", inner));
-  });
-
-  // 2. Extract fenced code blocks ```lang\n...\n```
-  text = text.replace(/```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g, (_m, lang, code) => {
-    const cleanCode = escapeHtml(String(code).replace(/\n$/, ""));
-    if (lang) {
-      return stashBlock(`<pre><code class="language-${escapeHtml(lang)}">${cleanCode}</code></pre>`);
+  // 1. Extract fenced code blocks FIRST (``` or ~~~) so code examples containing <thinking> aren't mangled
+  let text = input.replace(
+    /(```|~~~)([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)\1/g,
+    (_m, _fence, lang, code) => {
+      const cleanCode = escapeHtml(String(code).replace(/\n$/, ""));
+      if (lang) {
+        return stashBlock(`<pre><code class="language-${escapeHtml(lang)}">${cleanCode}</code></pre>`);
+      }
+      return stashBlock(`<pre>${cleanCode}</pre>`);
     }
-    return stashBlock(`<pre>${cleanCode}</pre>`);
+  );
+
+  // 2. Extract <thinking>...</thinking> blocks into expandable blockquotes
+  text = text.replace(/<thinking>([\s\S]*?)<\/thinking>/gi, (_m, inner) => {
+    return stashBlock(buildExpandableQuote("💭 Thought process", inner));
   });
 
   // 3. Process line-by-line for tables, expandable blockquotes (>>), normal blockquotes (>), headings, lists

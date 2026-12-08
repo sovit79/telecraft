@@ -99,7 +99,7 @@ export class ProgressManager {
         title: opts.title,
         updatedAt: Date.now()
       };
-      this.state.progressCards.set(cardId, updated);
+      this.state.setProgressCard(cardId, updated);
       return updated;
     }
 
@@ -117,7 +117,7 @@ export class ProgressManager {
       title: opts.title,
       updatedAt: Date.now()
     };
-    this.state.progressCards.set(cardId, created);
+    this.state.setProgressCard(cardId, created);
     return created;
   }
 }

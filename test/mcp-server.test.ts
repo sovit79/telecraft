@@ -207,5 +207,42 @@ describe("TeleCraft MCP Server", () => {
     expect(methods).toContain("sendMessageDraft");
     expect(methods).toContain("sendPoll");
     expect(methods).toContain("createForumTopic");
+
+    // 4. Verify tool annotations, abort: true on tg_thinking_finish, and structured isError recovery hints
+    const getInfoTool = toolsRes.tools.find((t) => t.name === "tg_get_chat_info");
+    expect(getInfoTool?.annotations?.readOnlyHint).toBe(true);
+    const delTool = toolsRes.tools.find((t) => t.name === "tg_delete_message");
+    expect(delTool?.annotations?.destructiveHint).toBe(true);
+
+    const s2 = await client.callTool({
+      name: "tg_thinking_start",
+      arguments: { status: "thinking" }
+    });
+    const s2Json = JSON.parse((s2.content as Array<{ text: string }>)[0].text);
+    const abortRes = await client.callTool({
+      name: "tg_thinking_finish",
+      arguments: {
+        session_id: s2Json.session_id,
+        abort: true,
+        abort_reason: "User switched topic"
+      }
+    });
+    expect(JSON.parse((abortRes.content as Array<{ text: string }>)[0].text)).toMatchObject({
+      session_id: s2Json.session_id,
+      aborted: true
+    });
+
+    // Trigger structured error (missing file path on tg_send_media)
+    const errRes = await client.callTool({
+      name: "tg_send_media",
+      arguments: {
+        type: "document",
+        source: "./definitely-does-not-exist-file.pdf"
+      }
+    });
+    expect(errRes.isError).toBe(true);
+    const errJson = JSON.parse((errRes.content as Array<{ text: string }>)[0].text);
+    expect(errJson.error).toContain("Media file not found");
+    expect(errJson.hint).toContain("Verify the local file path");
   });
 });

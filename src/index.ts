@@ -31,11 +31,12 @@ export { TeleCraftBot } from "./client/bot.js";
 export {
   escapeHtml,
   stripHtml,
+  displayWidth,
   buildExpandableQuote,
   markdownToTelegramHtml
 } from "./format/markdown.js";
-export { chunkTelegramHtml } from "./format/chunker.js";
-export { RuntimeState } from "./runtime/state.js";
+export { chunkTelegramHtml, truncateTelegramHtml } from "./format/chunker.js";
+export { RuntimeState, type RuntimeStateOptions } from "./runtime/state.js";
 export { EventHub } from "./runtime/event-hub.js";
 export { MessagesUX, buildInlineKeyboard, renderRichText } from "./ux/messages.js";
 export { ThinkingManager, ThinkingSessionHandle, STATUS_PRESETS } from "./ux/thinking.js";
@@ -48,9 +49,9 @@ export {
 export { InteractiveUI, renderCardHtml } from "./ux/interactive.js";
 export { PollsUX } from "./ux/polls.js";
 export { TopicsUX, TOPIC_ICON_COLORS } from "./ux/topics.js";
-export { MediaUX } from "./ux/media.js";
-export { MiniAppServer } from "./miniapp/server.js";
-export { renderMiniAppHtml } from "./miniapp/templates.js";
+export { MediaUX, resolveInputSource } from "./ux/media.js";
+export { MiniAppServer, verifyTelegramInitData, type VerifiedInitData } from "./miniapp/server.js";
+export { renderMiniAppHtml, safeJsonForScript } from "./miniapp/templates.js";
 export {
   PROFILES_OVERVIEW_MD,
   UX_DECISION_MATRIX_MD,
@@ -85,7 +86,7 @@ export class TeleCraft {
     this.defaultChatId = this.config.defaultChatId;
     this.logger = createLogger(this.config.logLevel ?? "info", "telecraft");
     this.client = new TeleCraftBot(this.config, this.logger);
-    this.state = new RuntimeState();
+    this.state = new RuntimeState({ stateFile: this.config.stateFile });
     this.events = new EventHub(this.client, this.state, this.logger);
 
     const getDefaultChat = (): ChatId | undefined => this.defaultChatId;
@@ -96,7 +97,9 @@ export class TeleCraft {
       this.state,
       this.logger,
       getDefaultChat,
-      this.config.streamIntervalMs
+      this.config.streamIntervalMs,
+      this.events,
+      this.config.maxThinkingHeartbeatMs
     );
     this.progress = new ProgressManager(this.client, this.state, getDefaultChat);
     this.ui = new InteractiveUI(this.client, this.state, this.events, getDefaultChat);
@@ -109,7 +112,8 @@ export class TeleCraft {
       this.logger,
       getDefaultChat,
       this.config.miniAppPort,
-      this.config.miniAppPublicUrl
+      this.config.miniAppPublicUrl,
+      this.events
     );
   }
 
@@ -136,6 +140,7 @@ export class TeleCraft {
 
   async stop(): Promise<void> {
     this.thinking.dispose();
+    this.state.dispose();
     await this.events.stopPolling();
     await this.miniApp.stop();
   }

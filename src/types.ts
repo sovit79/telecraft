@@ -14,6 +14,12 @@ export interface TeleCraftConfig {
   streamIntervalMs?: number;
   miniAppPort?: number;
   miniAppPublicUrl?: string;
+  /** Optional JSON file path to persist callback short-IDs and progress cards across restarts. */
+  stateFile?: string;
+  /** Optional global minimum interval (ms) across all chats to stay under Telegram's ~30 req/s cap. */
+  globalMinIntervalMs?: number;
+  /** Maximum duration (ms) a thinking session typing heartbeat runs before auto-stopping (default 10 min). */
+  maxThinkingHeartbeatMs?: number;
   logLevel?: LogLevel;
   /** Optional custom fetch override (useful for offline tests or proxies). */
   fetchFn?: typeof fetch;
@@ -66,6 +72,8 @@ export interface ThinkingFinishOptions {
   reactEmoji?: string | false;
   parseMode?: "markdown" | "html" | "plain";
   disableWebPagePreview?: boolean;
+  protectContent?: boolean;
+  disableNotification?: boolean;
 }
 
 export interface ThinkingSessionState {
@@ -81,9 +89,11 @@ export interface ThinkingSessionState {
   text: string;
   progress?: number;
   messageId?: number;
+  startedAt: number;
   lastSentAt: number;
   lastRendered: string;
   finished: boolean;
+  aborted?: boolean;
   canStop?: boolean;
   startReacted?: boolean;
 }
@@ -158,6 +168,8 @@ export interface CardOptions extends ChatTarget {
   buttons?: InlineButtonSpec[][];
   parseMode?: "markdown" | "html" | "plain";
   disableWebPagePreview?: boolean;
+  protectContent?: boolean;
+  disableNotification?: boolean;
 }
 
 export interface ApprovalAction {
@@ -174,9 +186,13 @@ export interface ApprovalOptions extends ChatTarget {
   approveLabel?: string;
   rejectLabel?: string;
   extraActions?: ApprovalAction[];
+  /** Optional whitelist of Telegram user IDs permitted to respond in group chats. */
+  allowedUserIds?: number[];
   wait?: boolean;
   timeoutMs?: number;
   resolveUpdateMode?: "edit" | "keep";
+  protectContent?: boolean;
+  disableNotification?: boolean;
 }
 
 export interface ApprovalResult {
@@ -200,8 +216,13 @@ export interface ChoiceOptions extends ChatTarget {
   body?: string;
   options: ChoiceOption[];
   columns?: number;
+  /** Optional whitelist of Telegram user IDs permitted to select an option. */
+  allowedUserIds?: number[];
   wait?: boolean;
   timeoutMs?: number;
+  resolveUpdateMode?: "edit" | "keep";
+  protectContent?: boolean;
+  disableNotification?: boolean;
 }
 
 export interface ChoiceResult {
@@ -246,18 +267,21 @@ export type MediaType = "photo" | "document" | "audio" | "voice" | "video" | "st
 export interface MediaOptions extends ChatTarget {
   replyToMessageId?: number;
   type: MediaType;
-  /** Local file path, HTTP(S) URL, or Telegram file_id */
-  source: string;
+  /** Local file path, HTTP(S) URL, data:/base64: URI, Buffer, or Telegram file_id */
+  source: string | Buffer;
   filename?: string;
   caption?: string;
   parseMode?: "markdown" | "html" | "plain";
   hasSpoiler?: boolean;
   buttons?: InlineButtonSpec[][];
+  protectContent?: boolean;
+  disableNotification?: boolean;
 }
 
 export interface AlbumItem {
   type: "photo" | "video" | "document" | "audio";
-  source: string;
+  source: string | Buffer;
+  filename?: string;
   caption?: string;
   hasSpoiler?: boolean;
 }
@@ -272,6 +296,7 @@ export interface EventUser {
 
 export type CapturedEventType =
   | "message"
+  | "edited_message"
   | "callback_query"
   | "reaction"
   | "poll_answer"
@@ -292,6 +317,12 @@ export interface MessageCapturedEvent extends BaseCapturedEvent {
   type: "message";
   text: string;
   replyToMessageId?: number;
+}
+
+export interface EditedMessageCapturedEvent extends BaseCapturedEvent {
+  type: "edited_message";
+  text: string;
+  editDate?: number;
 }
 
 export interface CallbackQueryCapturedEvent extends BaseCapturedEvent {
@@ -326,6 +357,7 @@ export interface StopGenerationCapturedEvent extends BaseCapturedEvent {
 
 export type CapturedEvent =
   | MessageCapturedEvent
+  | EditedMessageCapturedEvent
   | CallbackQueryCapturedEvent
   | ReactionCapturedEvent
   | PollAnswerCapturedEvent
@@ -377,4 +409,25 @@ export type MiniAppSpec =
       filePath?: string;
       diff: string;
       metadata?: Record<string, string>;
+    }
+  | {
+      kind: "dashboard";
+      title: string;
+      subtitle?: string;
+      metrics: Array<{
+        label: string;
+        value: string;
+        delta?: string;
+        tone?: "neutral" | "ok" | "warn" | "danger";
+      }>;
+      rows?: Array<{
+        label: string;
+        value: string;
+        status?: string;
+      }>;
+      actions?: Array<{
+        id: string;
+        label: string;
+        style?: "primary" | "secondary" | "ok" | "danger";
+      }>;
     };

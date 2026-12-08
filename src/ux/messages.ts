@@ -70,6 +70,8 @@ export class MessagesUX {
     parseMode?: "markdown" | "html" | "plain";
     buttons?: InlineButtonSpec[][];
     disableWebPagePreview?: boolean;
+    protectContent?: boolean;
+    disableNotification?: boolean;
   }): Promise<{ chatId: ChatId; messageIds: number[]; firstMessageId: number }> {
     const chatId = requireChatId(opts.chatId, this.getDefaultChatId());
     const html = renderRichText(opts.text, opts.parseMode ?? "markdown");
@@ -86,7 +88,9 @@ export class MessagesUX {
           ? { reply_to_message_id: opts.replyToMessageId }
           : {}),
         ...(isLast && markup ? { reply_markup: markup } : {}),
-        ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {})
+        ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {}),
+        ...(opts.protectContent ? { protect_content: true } : {}),
+        ...(opts.disableNotification ? { disable_notification: true } : {})
       });
       messageIds.push(sent.message_id);
     }

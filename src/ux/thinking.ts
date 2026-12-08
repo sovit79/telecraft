@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 import type { ReactionTypeEmoji } from "@grammyjs/types";
 import type { TeleCraftBot } from "../client/bot.js";
 import { requireChatId } from "../config.js";
-import { chunkTelegramHtml } from "../format/chunker.js";
+import { chunkTelegramHtml, truncateTelegramHtml } from "../format/chunker.js";
 import { buildExpandableQuote, escapeHtml } from "../format/markdown.js";
 import type { Logger } from "../logger.js";
+import type { EventHub } from "../runtime/event-hub.js";
 import type { RuntimeState } from "../runtime/state.js";
 import type {
   ChatId,
@@ -43,9 +44,16 @@ function renderStreamingPreview(session: ThinkingSessionState): string {
   const sections: string[] = [formatStatusHeader(session)];
 
   if (session.thoughtSteps.length > 0) {
+    const omitted = Math.max(0, session.thoughtSteps.length - 4);
     const recent = session.thoughtSteps.slice(-4);
-    const stepsText = recent.map((s) => `• ${escapeHtml(s)}`).join("\n");
-    sections.push(`<blockquote>${stepsText}</blockquote>`);
+    const lines: string[] = [];
+    if (omitted > 0) {
+      lines.push(`<i>… ${omitted} earlier ${omitted === 1 ? "step" : "steps"}</i>`);
+    }
+    for (const s of recent) {
+      lines.push(`• ${escapeHtml(s)}`);
+    }
+    sections.push(`<blockquote>${lines.join("\n")}</blockquote>`);
   }
 
   if (session.text.trim()) {
@@ -55,7 +63,7 @@ function renderStreamingPreview(session: ThinkingSessionState): string {
   }
 
   const combined = sections.join("\n\n");
-  return combined.length > 4000 ? combined.slice(0, 3995) + "…" : combined;
+  return truncateTelegramHtml(combined, 3995);
 }
 
 export class ThinkingSessionHandle {
@@ -63,6 +71,10 @@ export class ThinkingSessionHandle {
     readonly sessionId: string,
     private readonly manager: ThinkingManager
   ) {}
+
+  get isAborted(): boolean {
+    return Boolean(this.manager.getSession(this.sessionId)?.aborted);
+  }
 
   step(thoughtStep: string, status?: ThinkingStatus): Promise<ThinkingSessionState> {
     return this.manager.update(this.sessionId, {
@@ -99,18 +111,58 @@ export class ThinkingSessionHandle {
 
 /**
  * Manages live thinking indicators and streaming responses using Bot API 9.3+ sendMessageDraft,
- * with automatic fallback to sendMessage + throttled editMessageText when drafts are unavailable.
+ * with automatic fallback to sendMessage + throttled editMessageText, trailing flush debouncing,
+ * per-session serialization, and native stop_generation handling.
  */
 export class ThinkingManager {
   private readonly heartbeats = new Map<string, ReturnType<typeof setInterval>>();
+  private readonly flushTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly sessionQueues = new Map<string, Promise<unknown>>();
+  private readonly unsubscribeEvents?: () => void;
 
   constructor(
     private readonly client: TeleCraftBot,
     private readonly state: RuntimeState,
     private readonly logger: Logger,
     private readonly getDefaultChatId: () => ChatId | undefined,
-    private readonly streamIntervalMs = 650
-  ) {}
+    private readonly streamIntervalMs = 650,
+    events?: EventHub,
+    private readonly maxHeartbeatMs = 10 * 60_000
+  ) {
+    if (events) {
+      this.unsubscribeEvents = events.subscribe((ev) => {
+        if (ev.type !== "stop_generation") return;
+        for (const session of this.state.thinkingSessions.values()) {
+          if (session.finished) continue;
+          const chatMatches = String(session.chatId) === String(ev.chatId);
+          const draftMatches = ev.draftId === undefined || session.draftId === ev.draftId;
+          if (chatMatches && draftMatches) {
+            session.aborted = true;
+            void this.abort(session.sessionId, "Stopped by user.").catch(() => {});
+          }
+        }
+      });
+    }
+  }
+
+  private enqueue<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.sessionQueues.get(sessionId) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const cleanup = next.then(
+      () => {
+        if (this.sessionQueues.get(sessionId) === cleanup) {
+          this.sessionQueues.delete(sessionId);
+        }
+      },
+      () => {
+        if (this.sessionQueues.get(sessionId) === cleanup) {
+          this.sessionQueues.delete(sessionId);
+        }
+      }
+    );
+    this.sessionQueues.set(sessionId, cleanup);
+    return next;
+  }
 
   async start(opts: ThinkingStartOptions = {}): Promise<ThinkingSessionHandle> {
     const chatId = requireChatId(opts.chatId, this.getDefaultChatId());
@@ -129,9 +181,11 @@ export class ThinkingManager {
       statusLabel: opts.statusLabel,
       thoughtSteps: opts.initialThought ? [opts.initialThought] : [],
       text: "",
+      startedAt: Date.now(),
       lastSentAt: 0,
       lastRendered: "",
       finished: false,
+      aborted: false,
       canStop: opts.canStop,
       startReacted: false
     };
@@ -172,10 +226,13 @@ export class ThinkingManager {
       }
     }
 
-    const preview = renderStreamingPreview(session);
-    await this.pushPreview(session, preview);
+    await this.enqueue(sessionId, async () => {
+      if (session.finished) return;
+      const preview = renderStreamingPreview(session);
+      await this.pushPreview(session, preview);
+    });
 
-    if (opts.typingAction !== false) {
+    if (opts.typingAction !== false && !session.finished) {
       this.startHeartbeat(session);
     }
 
@@ -185,7 +242,14 @@ export class ThinkingManager {
   private startHeartbeat(session: ThinkingSessionState): void {
     this.stopHeartbeat(session.sessionId);
     const timer = setInterval(() => {
-      if (session.finished || !this.state.thinkingSessions.has(session.sessionId)) {
+      const expired = Date.now() - session.startedAt > this.maxHeartbeatMs;
+      if (session.finished || expired || !this.state.thinkingSessions.has(session.sessionId)) {
+        if (expired) {
+          this.logger.warn("Thinking heartbeat auto-stopped after max duration", {
+            sessionId: session.sessionId,
+            maxHeartbeatMs: this.maxHeartbeatMs
+          });
+        }
         this.stopHeartbeat(session.sessionId);
         return;
       }
@@ -213,9 +277,47 @@ export class ThinkingManager {
     }
   }
 
+  private clearFlushTimer(sessionId: string): void {
+    const timer = this.flushTimers.get(sessionId);
+    if (timer) {
+      clearTimeout(timer);
+      this.flushTimers.delete(sessionId);
+    }
+  }
+
+  private scheduleTrailingFlush(session: ThinkingSessionState): void {
+    if (this.flushTimers.has(session.sessionId) || session.finished) return;
+    const elapsed = Date.now() - session.lastSentAt;
+    const waitMs = Math.max(20, this.streamIntervalMs - elapsed);
+    const timer = setTimeout(() => {
+      this.flushTimers.delete(session.sessionId);
+      if (session.finished || !this.state.thinkingSessions.has(session.sessionId)) return;
+      void this.enqueue(session.sessionId, async () => {
+        if (session.finished) return;
+        const latestPreview = renderStreamingPreview(session);
+        if (latestPreview !== session.lastRendered) {
+          await this.pushPreview(session, latestPreview);
+        }
+      }).catch((err) => {
+        this.logger.debug("Trailing thinking flush failed (non-fatal)", {
+          sessionId: session.sessionId,
+          err: err instanceof Error ? err.message : String(err)
+        });
+      });
+    }, waitMs);
+    if (typeof timer.unref === "function") {
+      timer.unref();
+    }
+    this.flushTimers.set(session.sessionId, timer);
+  }
+
   dispose(): void {
+    this.unsubscribeEvents?.();
     for (const sessionId of [...this.heartbeats.keys()]) {
       this.stopHeartbeat(sessionId);
+    }
+    for (const sessionId of [...this.flushTimers.keys()]) {
+      this.clearFlushTimer(sessionId);
     }
   }
 
@@ -243,16 +345,31 @@ export class ThinkingManager {
     }
 
     const preview = renderStreamingPreview(session);
+    if (preview === session.lastRendered) {
+      return session;
+    }
+
     const now = Date.now();
     const due = now - session.lastSentAt >= this.streamIntervalMs;
-    if ((opts.force || due) && preview !== session.lastRendered) {
-      await this.pushPreview(session, preview);
+    if (opts.force || due) {
+      this.clearFlushTimer(sessionId);
+      await this.enqueue(sessionId, async () => {
+        if (session.finished) return;
+        const latest = renderStreamingPreview(session);
+        if (latest !== session.lastRendered) {
+          await this.pushPreview(session, latest);
+        }
+      });
+    } else {
+      this.scheduleTrailingFlush(session);
     }
 
     return session;
   }
 
   private async pushPreview(session: ThinkingSessionState, html: string): Promise<void> {
+    if (session.finished) return;
+
     if (session.mode === "draft") {
       try {
         await this.client.sendMessageDraft({
@@ -274,6 +391,8 @@ export class ThinkingManager {
         session.mode = "edit";
       }
     }
+
+    if (session.finished) return;
 
     // Fallback edit mode
     if (!session.messageId) {
@@ -312,122 +431,134 @@ export class ThinkingManager {
     }
     session.finished = true;
     this.stopHeartbeat(sessionId);
+    this.clearFlushTimer(sessionId);
 
-    const parts: string[] = [];
-    const showThinking = opts.showThinking ?? "expandable";
-    if (session.thoughtSteps.length > 0 && showThinking !== "hidden") {
-      const title = opts.thinkingTitle ?? "💭 Thought process";
-      const body = session.thoughtSteps.map((s) => `• ${s}`).join("\n");
-      if (showThinking === "expandable") {
-        parts.push(buildExpandableQuote(title, body));
+    return this.enqueue(sessionId, async () => {
+      const parts: string[] = [];
+      const showThinking = opts.showThinking ?? "expandable";
+      if (session.thoughtSteps.length > 0 && showThinking !== "hidden") {
+        const title = opts.thinkingTitle ?? "💭 Thought process";
+        const body = session.thoughtSteps.map((s) => `• ${s}`).join("\n");
+        if (showThinking === "expandable") {
+          parts.push(buildExpandableQuote(title, body));
+        } else {
+          parts.push(`<blockquote><b>${escapeHtml(title)}</b>\n${escapeHtml(body)}</blockquote>`);
+        }
+      }
+
+      const mainHtml = renderRichText(opts.finalText, opts.parseMode ?? "markdown");
+      if (mainHtml) {
+        parts.push(mainHtml);
+      }
+
+      const fullHtml = parts.join("\n\n") || " ";
+      const chunks = chunkTelegramHtml(fullHtml, 4000);
+      const markup = buildInlineKeyboard(opts.buttons, this.state);
+      const commonSendFlags = {
+        ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {}),
+        ...(opts.protectContent ? { protect_content: true } : {}),
+        ...(opts.disableNotification ? { disable_notification: true } : {})
+      };
+
+      const messageIds: number[] = [];
+
+      if (session.mode === "edit" && session.messageId) {
+        await this.client.safeEditHtml(session.chatId, session.messageId, chunks[0], {
+          ...(chunks.length === 1 && markup ? { reply_markup: markup } : {}),
+          ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {})
+        });
+        messageIds.push(session.messageId);
+
+        for (let i = 1; i < chunks.length; i++) {
+          const isLast = i === chunks.length - 1;
+          const sent = await this.client.safeSendHtml(session.chatId, chunks[i], {
+            ...(session.threadId !== undefined ? { message_thread_id: session.threadId } : {}),
+            ...(isLast && markup ? { reply_markup: markup } : {}),
+            ...commonSendFlags
+          });
+          messageIds.push(sent.message_id);
+        }
       } else {
-        parts.push(`<blockquote><b>${escapeHtml(title)}</b>\n${escapeHtml(body)}</blockquote>`);
+        // Draft mode finalizes via persistent sendMessage
+        for (let i = 0; i < chunks.length; i++) {
+          const isFirst = i === 0;
+          const isLast = i === chunks.length - 1;
+          const sent = await this.client.safeSendHtml(session.chatId, chunks[i], {
+            ...(session.threadId !== undefined ? { message_thread_id: session.threadId } : {}),
+            ...(isFirst && session.replyToMessageId !== undefined
+              ? { reply_to_message_id: session.replyToMessageId }
+              : {}),
+            ...(isLast && markup ? { reply_markup: markup } : {}),
+            ...commonSendFlags
+          });
+          messageIds.push(sent.message_id);
+        }
       }
-    }
 
-    const mainHtml = renderRichText(opts.finalText, opts.parseMode ?? "markdown");
-    if (mainHtml) {
-      parts.push(mainHtml);
-    }
-
-    const fullHtml = parts.join("\n\n") || " ";
-    const chunks = chunkTelegramHtml(fullHtml, 4000);
-    const markup = buildInlineKeyboard(opts.buttons, this.state);
-
-    const messageIds: number[] = [];
-
-    if (session.mode === "edit" && session.messageId) {
-      await this.client.safeEditHtml(session.chatId, session.messageId, chunks[0], {
-        ...(chunks.length === 1 && markup ? { reply_markup: markup } : {}),
-        ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {})
-      });
-      messageIds.push(session.messageId);
-
-      for (let i = 1; i < chunks.length; i++) {
-        const isLast = i === chunks.length - 1;
-        const sent = await this.client.safeSendHtml(session.chatId, chunks[i], {
-          ...(session.threadId !== undefined ? { message_thread_id: session.threadId } : {}),
-          ...(isLast && markup ? { reply_markup: markup } : {}),
-          ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {})
-        });
-        messageIds.push(sent.message_id);
+      const finishEmoji = opts.reactEmoji === undefined ? "✅" : opts.reactEmoji;
+      if (finishEmoji && session.replyToMessageId !== undefined) {
+        try {
+          await this.client.callWithRetry(session.chatId, () =>
+            this.client.api.setMessageReaction(session.chatId, session.replyToMessageId!, [
+              { type: "emoji", emoji: finishEmoji as ReactionTypeEmoji["emoji"] }
+            ])
+          );
+        } catch (err) {
+          this.logger.debug("Final thinking reaction skipped (non-fatal)", {
+            chatId: session.chatId,
+            err: err instanceof Error ? err.message : String(err)
+          });
+        }
       }
-    } else {
-      // Draft mode finalizes via persistent sendMessage
-      for (let i = 0; i < chunks.length; i++) {
-        const isFirst = i === 0;
-        const isLast = i === chunks.length - 1;
-        const sent = await this.client.safeSendHtml(session.chatId, chunks[i], {
-          ...(session.threadId !== undefined ? { message_thread_id: session.threadId } : {}),
-          ...(isFirst && session.replyToMessageId !== undefined
-            ? { reply_to_message_id: session.replyToMessageId }
-            : {}),
-          ...(isLast && markup ? { reply_markup: markup } : {}),
-          ...(opts.disableWebPagePreview ? { link_preview_options: { is_disabled: true } } : {})
-        });
-        messageIds.push(sent.message_id);
-      }
-    }
 
-    const finishEmoji = opts.reactEmoji === undefined ? "✅" : opts.reactEmoji;
-    if (finishEmoji && session.replyToMessageId !== undefined) {
-      try {
-        await this.client.callWithRetry(session.chatId, () =>
-          this.client.api.setMessageReaction(session.chatId, session.replyToMessageId!, [
-            { type: "emoji", emoji: finishEmoji as ReactionTypeEmoji["emoji"] }
-          ])
-        );
-      } catch (err) {
-        this.logger.debug("Final thinking reaction skipped (non-fatal)", {
-          chatId: session.chatId,
-          err: err instanceof Error ? err.message : String(err)
-        });
-      }
-    }
+      this.state.thinkingSessions.delete(sessionId);
 
-    this.state.thinkingSessions.delete(sessionId);
-
-    return {
-      sessionId,
-      chatId: session.chatId,
-      messageIds,
-      mode: session.mode
-    };
+      return {
+        sessionId,
+        chatId: session.chatId,
+        messageIds,
+        mode: session.mode
+      };
+    });
   }
 
   async abort(sessionId: string, reason = "Cancelled."): Promise<void> {
     const session = this.state.thinkingSessions.get(sessionId);
     if (!session) return;
     session.finished = true;
+    session.aborted = true;
     this.stopHeartbeat(sessionId);
+    this.clearFlushTimer(sessionId);
 
-    if (session.mode === "edit" && session.messageId) {
-      try {
-        await this.client.safeEditHtml(
-          session.chatId,
-          session.messageId,
-          `🛑 <i>${escapeHtml(reason)}</i>`
-        );
-      } catch (err) {
-        this.logger.debug("abort edit failed (non-fatal)", {
-          sessionId,
-          err: err instanceof Error ? err.message : String(err)
-        });
+    await this.enqueue(sessionId, async () => {
+      if (session.mode === "edit" && session.messageId) {
+        try {
+          await this.client.safeEditHtml(
+            session.chatId,
+            session.messageId,
+            `🛑 <i>${escapeHtml(reason)}</i>`
+          );
+        } catch (err) {
+          this.logger.debug("abort edit failed (non-fatal)", {
+            sessionId,
+            err: err instanceof Error ? err.message : String(err)
+          });
+        }
       }
-    }
 
-    if (session.replyToMessageId !== undefined) {
-      try {
-        await this.client.callWithRetry(session.chatId, () =>
-          this.client.api.setMessageReaction(session.chatId, session.replyToMessageId!, [
-            { type: "emoji", emoji: "❌" as ReactionTypeEmoji["emoji"] }
-          ])
-        );
-      } catch {
-        // non-fatal
+      if (session.replyToMessageId !== undefined) {
+        try {
+          await this.client.callWithRetry(session.chatId, () =>
+            this.client.api.setMessageReaction(session.chatId, session.replyToMessageId!, [
+              { type: "emoji", emoji: "❌" as ReactionTypeEmoji["emoji"] }
+            ])
+          );
+        } catch {
+          // non-fatal
+        }
       }
-    }
 
-    this.state.thinkingSessions.delete(sessionId);
+      this.state.thinkingSessions.delete(sessionId);
+    });
   }
 }

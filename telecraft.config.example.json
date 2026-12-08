@@ -4,5 +4,6 @@
   "polling": true,
   "streamIntervalMs": 650,
   "miniAppPort": 4820,
-  "miniAppPublicUrl": ""
+  "miniAppPublicUrl": "",
+  "stateFile": ""
 }

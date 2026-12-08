@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TeleCraft v0.2.0 — AI 에이전트용 텔레그램 네이티브 UX 툴킷</title>
+  <meta name="description" content="AI 에이전트가 텔레그램에 평문 대신 sendMessageDraft 스트리밍, 접이식 추론, 진행률 카드, 그룹 안전 승인 버튼, HMAC 검증 Mini App을 쓰게 만드는 TypeScript SDK · CLI · 3단계 MCP 서버." />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="TeleCraft v0.2.0 — AI 에이전트용 텔레그램 네이티브 UX 툴킷" />
+  <meta property="og:description" content="3단계 MCP 에디션(7/16/24 도구), 트레일링 플러시 Thinking 스트림, 한글 표 정렬, HMAC-SHA256 Mini App 브리지." />
+  <meta property="og:image" content="https://raw.githubusercontent.com/sovit79/telecraft/main/docs/images/banner.png" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <style>
+    :root {
+      --bg: #0A1628;
+      --panel: #101E33;
+      --panel2: #16233A;
+      --stroke: #2A3A55;
+      --stroke2: #2E4A6F;
+      --text: #E8EEF7;
+      --muted: #8FA3BF;
+      --orange: #FF8C1A;
+      --amber: #FFB347;
+      --cyan: #2EC4D6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif;
+      line-height: 1.72;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 36px 20px 72px; }
+    .hero-img {
+      width: 100%;
+      border-radius: 18px;
+      border: 1px solid var(--stroke2);
+      display: block;
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--amber);
+      background: rgba(255, 140, 26, 0.14);
+      border: 1px solid rgba(255, 140, 26, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.25; margin: 0 0 12px; }
+    h2 { font-size: 22px; margin: 40px 0 14px; color: var(--cyan); border-bottom: 1px solid var(--stroke); padding-bottom: 8px; }
+    p { color: var(--text); margin: 0 0 14px; }
+    .lead { font-size: 17px; color: var(--muted); margin-bottom: 24px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 32px; }
+    a.btn {
+      display: inline-block;
+      text-decoration: none;
+      font-weight: 700;
+      padding: 11px 18px;
+      border-radius: 10px;
+      font-size: 14.5px;
+    }
+    a.btn.primary { background: var(--orange); color: #0A1628; }
+    a.btn.ghost { background: var(--panel2); color: var(--text); border: 1px solid var(--stroke2); }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; font-size: 14.5px; }
+    th, td { border: 1px solid var(--stroke); padding: 10px 12px; text-align: left; }
+    th { background: var(--panel2); color: var(--amber); }
+    code {
+      font-family: ui-monospace, Consolas, monospace;
+      background: var(--panel2);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--cyan);
+    }
+    pre {
+      background: var(--panel);
+      border: 1px solid var(--stroke);
+      border-radius: 12px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13.5px;
+    }
+    pre code { background: none; padding: 0; color: var(--text); }
+    figure { margin: 20px 0; }
+    figure img { width: 100%; border-radius: 14px; border: 1px solid var(--stroke); display: block; }
+    figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; text-align: center; }
+    footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--stroke); font-size: 13.5px; color: var(--muted); }
+    a { color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <img class="hero-img" src="./images/banner.png" alt="TeleCraft v0.2.0 배너" />
+    <div class="eyebrow">TeleCraft v0.2.0 · Open Source MIT</div>
+    <h1>TeleCraft v0.2.0 — AI 에이전트용 텔레그램 네이티브 UX 툴킷</h1>
+    <p class="lead">
+      텔레그램 봇이 긴 평문 벽만 보내던 시절을 끝내고, Bot API 9.3+ 실시간 스트리밍·접이식 추론·진행률 카드·그룹 안전 승인 버튼·인증된 Mini App까지 AI 에이전트가 MCP 도구로 바로 다룰 수 있게 만든 프로젝트입니다.
+    </p>
+    <div class="btn-row">
+      <a class="btn primary" href="https://github.com/sovit79/telecraft">GitHub 저장소 보기</a>
+      <a class="btn ghost" href="https://github.com/sovit79/telecraft/blob/main/AI-INSTALL.md">AI 설치 계약서 (AI-INSTALL.md)</a>
+      <a class="btn ghost" href="https://github.com/sovit79/telecraft/releases">릴리스 노트</a>
+    </div>
+
+    <h2>왜 v0.2.0으로 고도화했는가 — 실전에서 만난 6가지 함정</h2>
+    <div class="grid">
+      <div class="card">
+        <strong>1. 인라인 Mini App 제출 무반응</strong>
+        <p style="margin-top:8px;color:var(--muted);"><code>Telegram.WebApp.sendData()</code>는 인라인 버튼에서 작동하지 않습니다. <code>POST /api/submit/:appId</code> + 공식 HMAC-SHA256 <code>initData</code> 검증 브리지와 <code>wait: true</code>를 구현했습니다.</p>
+      </div>
+      <div class="card">
+        <strong>2. 스트리밍 말미 유실 &amp; 레이스</strong>
+        <p style="margin-top:8px;color:var(--muted);">빠른 토큰 버스트의 마지막 조각이 스로틀에 걸려 사라지던 문제를 트레일링 디바운스 플러시와 세션별 직렬화 큐로 해결했습니다.</p>
+      </div>
+      <div class="card">
+        <strong>3. 한글/이모지 표 어긋남 &amp; 캡션 깨짐</strong>
+        <p style="margin-top:8px;color:var(--muted);"><code>displayWidth()</code>로 한글·이모지 2칸 너비를 계산하고, <code>truncateTelegramHtml()</code>로 1020자 캡션도 태그 깨짐 없이 자릅니다.</p>
+      </div>
+      <div class="card">
+        <strong>4. 그룹 승인 권한 가드 &amp; 영속성</strong>
+        <p style="margin-top:8px;color:var(--muted);"><code>allowedUserIds</code>로 승인 버튼을 지정 담당자로 제한하고, <code>TELECRAFT_STATE_FILE</code>로 재시작 후에도 단축 콜백과 진행률 카드를 복원합니다.</p>
+      </div>
+    </div>
+
+    <h2>아키텍처 (v0.2.0)</h2>
+    <figure>
+      <img src="./images/architecture.png" alt="TeleCraft v0.2.0 아키텍처 다이어그램" />
+      <figcaption>3단계 MCP 프로필 → 네이티브 UX 모듈 → 글로벌/채팅별 레이트 리미터 및 HMAC Mini App 서버 → Telegram Bot API 9.3+ / EventHub</figcaption>
+    </figure>
+
+    <h2>실측 검증 결과 (2026-12-08)</h2>
+    <table>
+      <thead>
+        <tr><th>검증 항목</th><th>조건</th><th>결과</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>타입체크 &amp; 빌드</td><td><code>npm run typecheck &amp;&amp; npm run build</code></td><td>PASS (0 errors)</td></tr>
+        <tr><td>자동 테스트</td><td><code>npm test</code> (Vitest)</td><td>PASS (8 files, 28/28 tests)</td></tr>
+        <tr><td>Mini App 보안 왕복</td><td>오류 토큰 403 · 변조 initData 401 · 정상 HMAC 200</td><td>PASS</td></tr>
+        <tr><td>CLI 스모크</td><td><code>--version</code>, <code>profiles</code>, <code>demo --fast</code></td><td>PASS (<code>telecraft v0.2.0</code>)</td></tr>
+      </tbody>
+    </table>
+
+    <figure>
+      <img src="./images/terminal-demo.png" alt="TeleCraft v0.2.0 실제 CLI 및 Vitest 실행 기록" />
+      <figcaption>실제 CLI 출력 및 28개 테스트 전체 통과 기록 (개인 경로는 ~/telecraft로 마스킹)</figcaption>
+    </figure>
+
+    <h2>30초 설치</h2>
+    <pre><code># Windows PowerShell
+irm https://raw.githubusercontent.com/sovit79/telecraft/main/install.ps1 | iex
+
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/sovit79/telecraft/main/install.sh | sh</code></pre>
+
+    <footer>
+      <p>MIT License · Maintained by <a href="https://github.com/sovit79">sovit79</a> · Solana 후원: <code>7ezFFRe8fvEPPFySXcgUZoh9sHWN7De7gDCEVceVgDGm</code> (SPL 전용)</p>
+    </footer>
+  </main>
+</body>
+</html>

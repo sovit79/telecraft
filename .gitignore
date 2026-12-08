@@ -4,3 +4,4 @@ dist/
 telecraft.config.json
 *.log
 .DS_Store
+.telecraft-state.json

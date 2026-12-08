@@ -53,6 +53,9 @@ export interface FileConfig {
   streamIntervalMs?: number;
   miniAppPort?: number;
   miniAppPublicUrl?: string;
+  stateFile?: string;
+  globalMinIntervalMs?: number;
+  maxThinkingHeartbeatMs?: number;
   enabledTools?: string[];
 }
 
@@ -74,6 +77,14 @@ export function loadFileConfig(cwd: string = process.cwd()): FileConfig {
       miniAppPublicUrl:
         typeof parsed.miniAppPublicUrl === "string" && parsed.miniAppPublicUrl
           ? parsed.miniAppPublicUrl
+          : undefined,
+      stateFile:
+        typeof parsed.stateFile === "string" && parsed.stateFile ? parsed.stateFile : undefined,
+      globalMinIntervalMs:
+        typeof parsed.globalMinIntervalMs === "number" ? parsed.globalMinIntervalMs : undefined,
+      maxThinkingHeartbeatMs:
+        typeof parsed.maxThinkingHeartbeatMs === "number"
+          ? parsed.maxThinkingHeartbeatMs
           : undefined,
       enabledTools: Array.isArray(parsed.enabledTools)
         ? parsed.enabledTools.map(String).filter(Boolean)
@@ -140,6 +151,18 @@ export function resolveConfig(
   const miniAppPublicUrl =
     overrides.miniAppPublicUrl ??
     (env.TELECRAFT_MINIAPP_PUBLIC_URL || fileCfg.miniAppPublicUrl || undefined);
+  const stateFile =
+    overrides.stateFile ?? (env.TELECRAFT_STATE_FILE || fileCfg.stateFile || undefined);
+  const globalMinIntervalMs =
+    overrides.globalMinIntervalMs ??
+    (env.TELECRAFT_GLOBAL_MIN_INTERVAL_MS
+      ? Number(env.TELECRAFT_GLOBAL_MIN_INTERVAL_MS)
+      : fileCfg.globalMinIntervalMs);
+  const maxThinkingHeartbeatMs =
+    overrides.maxThinkingHeartbeatMs ??
+    (env.TELECRAFT_MAX_HEARTBEAT_MS
+      ? Number(env.TELECRAFT_MAX_HEARTBEAT_MS)
+      : fileCfg.maxThinkingHeartbeatMs);
   const logLevel = overrides.logLevel ?? parseLogLevel(env.TELECRAFT_LOG_LEVEL);
 
   return {
@@ -153,6 +176,17 @@ export function resolveConfig(
       Number.isFinite(streamIntervalMs) && streamIntervalMs >= 100 ? streamIntervalMs : 650,
     miniAppPort: Number.isFinite(miniAppPort) && miniAppPort >= 0 ? miniAppPort : 4820,
     miniAppPublicUrl,
+    stateFile,
+    globalMinIntervalMs:
+      globalMinIntervalMs !== undefined && Number.isFinite(globalMinIntervalMs) && globalMinIntervalMs >= 0
+        ? globalMinIntervalMs
+        : undefined,
+    maxThinkingHeartbeatMs:
+      maxThinkingHeartbeatMs !== undefined &&
+      Number.isFinite(maxThinkingHeartbeatMs) &&
+      maxThinkingHeartbeatMs >= 5_000
+        ? maxThinkingHeartbeatMs
+        : undefined,
     logLevel,
     fetchFn: overrides.fetchFn
   };

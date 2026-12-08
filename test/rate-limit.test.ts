@@ -44,4 +44,43 @@ describe("ChatRateLimiter", () => {
     expect(attempts).toBe(2);
     expect(result).toBe("ok");
   });
+
+  it("retries transient 5xx / network errors with backoff and enforces global pacing", async () => {
+    const limiter = new ChatRateLimiter({
+      minIntervalMs: 0,
+      globalMinIntervalMs: 30,
+      maxRetries: 2,
+      transientRetryBaseMs: 25,
+      maxTrackedChats: 3
+    });
+
+    const timestamps: number[] = [];
+    await Promise.all([
+      limiter.schedule("chat-a", async () => {
+        timestamps.push(Date.now());
+      }),
+      limiter.schedule("chat-b", async () => {
+        timestamps.push(Date.now());
+      })
+    ]);
+    expect(timestamps[1] - timestamps[0]).toBeGreaterThanOrEqual(20);
+
+    let tries = 0;
+    const ok = await limiter.schedule("chat-502", async () => {
+      tries++;
+      if (tries === 1) {
+        const err = new Error("Bad Gateway") as Error & { error_code: number };
+        err.error_code = 502;
+        throw err;
+      }
+      return "recovered";
+    });
+    expect(tries).toBe(2);
+    expect(ok).toBe("recovered");
+
+    // Verify bounded tracked chat map pruning
+    await limiter.schedule("chat-c", async () => "c");
+    await limiter.schedule("chat-d", async () => "d");
+    expect(limiter.getTrackedChatCount()).toBeLessThanOrEqual(3);
+  });
 });

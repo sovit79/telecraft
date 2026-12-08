@@ -1,6 +1,6 @@
 {
   "name": "telecraft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Telegram Native UX Toolkit, SDK, CLI & MCP Server for AI Agents — live thinking/streaming, collapsible thought traces, status reactions, progress cards, interactive approvals, polls, forum topics, media, and Mini Apps.",
   "type": "module",
   "engines": {

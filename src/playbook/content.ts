@@ -28,7 +28,7 @@ Use Telegram's native UI primitives intentionally instead of dumping plain text 
 | Structured report, metadata, or action links | \`tg_send_card\` | Scannable badge + title + key-value fields + collapsible details + inline buttons. |
 | Long logs, stack traces, or optional context | \`>> \` expandable blockquote or \`details\` field | Collapsed by default inside \`<blockquote expandable>\`; tap to expand. |
 | Secrets, API keys, or spoilers | \`\\|\\|secret value\\|\\|\` | Hidden behind Telegram native \`<tg-spoiler>\` tap-to-reveal. |
-| Complex forms, wide diffs, or rich artifacts | \`tg_miniapp_launch\` (\`form\` / \`approval_diff\` / \`artifact\`) | Opens a Telegram-themed WebApp sheet and posts structured JSON back to the bot. |
+| Complex forms, wide diffs, KPI dashboards, or rich artifacts | \`tg_miniapp_launch\` (\`form\` / \`approval_diff\` / \`dashboard\` / \`artifact\`) | Opens a Telegram-themed WebApp sheet and posts structured JSON back via authenticated \`/api/submit\` (supports \`wait: true\`). |
 
 ## Core Anti-Patterns to Avoid
 1. **Do NOT** send separate messages like \`"Thinking..."\`, \`"Still working..."\`, \`"Done!"\` — use \`tg_thinking_start/update/finish\` or \`tg_progress_card\`.
@@ -80,12 +80,13 @@ TeleCraft automatically converts Markdown into Telegram-safe HTML and splits mes
 
 Supported Markdown extensions:
 - **Bold**: \`**text**\` or \`__text__\`
-- **Italic**: \`*text*\`
+- **Italic**: \`*text*\` or \`_text_\` (safe around \`snake_case_identifiers\`)
+- **Bold + Italic**: \`***text***\`
 - **Strikethrough**: \`~~text~~\`
 - **Inline code**: \`\\\`code\\\`\`
-- **Fenced code blocks**: \`\`\`ts ... \`\`\`
-- **Tables**: Standard \`| col | col |\` Markdown tables (automatically aligned inside \`<pre>\`)
-- **Links**: \`[Label](https://example.com)\`
+- **Fenced code blocks**: \`\`\`ts ... \`\`\` or \`~~~\`
+- **Tables**: Standard \`| col | col |\` Markdown tables (CJK/Korean/Emoji display-width aligned inside \`<pre>\`)
+- **Links**: \`[Label](https://example.com)\` (supports balanced parentheses in URLs)
 - **Spoilers**: \`||hidden secret||\` → tap-to-reveal \`<tg-spoiler>\`
 - **Blockquote**: lines starting with \`> \`
 - **Expandable (collapsible) Blockquote**: lines starting with \`>> \` OR wrapped in \`<thinking>...</thinking>\`

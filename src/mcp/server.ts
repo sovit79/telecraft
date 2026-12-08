@@ -50,7 +50,8 @@ const buttonRowsSchema = z
 
 const fieldSchema = z.object({
   label: z.string(),
-  value: z.string()
+  value: z.string(),
+  inline: z.boolean().optional().describe("Render adjacent inline fields compactly on the same line")
 });
 
 function jsonResult(data: unknown) {
@@ -59,6 +60,63 @@ function jsonResult(data: unknown) {
       {
         type: "text" as const,
         text: JSON.stringify(data, null, 2)
+      }
+    ]
+  };
+}
+
+function deriveErrorHint(message: string, code?: number): string | undefined {
+  if (/chat_id is required/i.test(message)) {
+    return "Pass chat_id explicitly or set TELEGRAM_DEFAULT_CHAT_ID in your environment.";
+  }
+  if (/401|unauthorized|dummy_token/i.test(message) || code === 401) {
+    return "Check TELEGRAM_BOT_TOKEN (get a valid token from @BotFather) and run `telecraft doctor`.";
+  }
+  if (code === 409 || /terminated by other getUpdates|can't use getUpdates method while webhook is active/i.test(message)) {
+    return "Another bot instance is polling or a webhook is active. Delete the webhook or switch to `--profile minimal` (send-only).";
+  }
+  if (code === 403 || /bot was blocked|not enough rights|forbidden/i.test(message)) {
+    return "The bot lacks permission or was blocked by the user/chat. Verify bot membership and admin rights.";
+  }
+  if (/chat not found/i.test(message)) {
+    return "The user must start a DM with the bot first, or the bot must be added to the target group/channel.";
+  }
+  if (/message thread not found|topic/i.test(message)) {
+    return "Verify the chat is a Forum-enabled supergroup (via tg_get_chat_info) and thread_id is valid.";
+  }
+  if (/Media file not found/i.test(message)) {
+    return "Verify the local file path exists, or pass an HTTPS URL, data:/base64: URI, or Telegram file_id.";
+  }
+  if (code === 429 || /too many requests/i.test(message)) {
+    return "Telegram rate limit hit; reduce update frequency or increase TELECRAFT_STREAM_INTERVAL_MS.";
+  }
+  return undefined;
+}
+
+function errorResult(err: unknown) {
+  const anyErr = err as Record<string, unknown> | null;
+  const message = err instanceof Error ? err.message : String(err ?? "Unknown error");
+  const code =
+    typeof anyErr?.error_code === "number"
+      ? anyErr.error_code
+      : typeof anyErr?.statusCode === "number"
+        ? anyErr.statusCode
+        : undefined;
+  const hint = deriveErrorHint(message, code);
+  return {
+    isError: true as const,
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify(
+          {
+            error: message,
+            ...(code !== undefined ? { error_code: code } : {}),
+            ...(hint ? { hint } : {})
+          },
+          null,
+          2
+        )
       }
     ]
   };
@@ -86,7 +144,7 @@ export function createTeleCraftMcpServer(
 
   const server = new McpServer({
     name: "telecraft",
-    version: "0.1.0"
+    version: "0.2.0"
   });
 
   const registerTool: typeof server.registerTool = ((
@@ -97,7 +155,17 @@ export function createTeleCraftMcpServer(
     if (!enabledTools.has(name)) {
       return undefined as never;
     }
-    return server.registerTool(name, config, cb);
+    const wrappedCb = (async (...args: unknown[]) => {
+      try {
+        return await (cb as (...a: unknown[]) => Promise<unknown>)(...args);
+      } catch (err) {
+        telecraft.logger.warn(`MCP tool ${name} failed`, {
+          err: err instanceof Error ? err.message : String(err)
+        });
+        return errorResult(err);
+      }
+    }) as Parameters<typeof server.registerTool>[2];
+    return server.registerTool(name, config, wrappedCb);
   }) as typeof server.registerTool;
 
   const registerPrompt: typeof server.registerPrompt = ((
@@ -120,6 +188,7 @@ export function createTeleCraftMcpServer(
       title: "Start Thinking & Live Stream",
       description:
         "Use when starting non-trivial reasoning or >3s work. Shows typing action, optional 👀 reaction on the user message, and opens a live streaming draft (Bot API 9.3+ sendMessageDraft with automatic edit fallback).",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional().describe("Forum topic message_thread_id"),
@@ -164,7 +233,8 @@ export function createTeleCraftMcpServer(
     {
       title: "Update Thinking Stream",
       description:
-        "Update an active thinking session with a new reasoning step, status change, progress %, or streamed partial text. Rapid updates are throttled automatically.",
+        "Update an active thinking session with a new reasoning step, status change, progress %, or streamed partial text. Rapid updates are throttled automatically with a trailing flush.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         session_id: z.string().describe("session_id returned by tg_thinking_start"),
         status: z.enum(["thinking", "searching", "coding", "tool", "writing", "custom"]).optional(),
@@ -198,12 +268,15 @@ export function createTeleCraftMcpServer(
   registerTool(
     "tg_thinking_finish",
     {
-      title: "Finish Thinking Stream",
+      title: "Finish or Abort Thinking Stream",
       description:
-        "Finalize a thinking session into a permanent rich Telegram message (converting Markdown to HTML, collapsing thought steps into <blockquote expandable>, attaching optional inline buttons, and updating reaction to ✅).",
+        "Finalize a thinking session into a permanent rich Telegram message (converting Markdown to HTML, collapsing thought steps into <blockquote expandable>, attaching optional inline buttons, and updating reaction to ✅). Pass abort: true to cancel a session cleanly with ❌ reaction.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         session_id: z.string().describe("session_id returned by tg_thinking_start"),
-        final_text: z.string().describe("Final response (Markdown by default)"),
+        final_text: z.string().optional().describe("Final response (Markdown by default; required unless abort is true)"),
+        abort: z.boolean().optional().describe("Set true to cancel/abort the active thinking session cleanly"),
+        abort_reason: z.string().optional().describe("Optional reason displayed when abort is true"),
         show_thinking: z
           .enum(["expandable", "hidden", "inline"])
           .optional()
@@ -215,10 +288,23 @@ export function createTeleCraftMcpServer(
           .optional()
           .describe("Final reaction on user message (default ✅; false to skip)"),
         parse_mode: z.enum(["markdown", "html", "plain"]).optional(),
-        disable_web_page_preview: z.boolean().optional()
+        disable_web_page_preview: z.boolean().optional(),
+        protect_content: z.boolean().optional().describe("Prevent forwarding/saving of the message"),
+        disable_notification: z.boolean().optional().describe("Send silently without notification sound")
       }
     },
     async (args) => {
+      if (args.abort) {
+        await telecraft.thinking.abort(args.session_id, args.abort_reason ?? "Cancelled.");
+        return jsonResult({
+          session_id: args.session_id,
+          aborted: true,
+          reason: args.abort_reason ?? "Cancelled."
+        });
+      }
+      if (!args.final_text) {
+        throw new Error("final_text is required unless abort is true");
+      }
       const res = await telecraft.thinking.finish(args.session_id, {
         finalText: args.final_text,
         showThinking: args.show_thinking,
@@ -226,7 +312,9 @@ export function createTeleCraftMcpServer(
         buttons: args.buttons,
         reactEmoji: args.react_emoji,
         parseMode: args.parse_mode,
-        disableWebPagePreview: args.disable_web_page_preview
+        disableWebPagePreview: args.disable_web_page_preview,
+        protectContent: args.protect_content,
+        disableNotification: args.disable_notification
       });
       return jsonResult(res);
     }
@@ -238,6 +326,7 @@ export function createTeleCraftMcpServer(
       title: "Live Progress Bar Card",
       description:
         "Use for multi-step pipelines (builds, deployments, research, batch jobs). Creates a single card with a visual progress bar and step icons, or edits the existing card in-place when called again with the same card_id.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -286,7 +375,8 @@ export function createTeleCraftMcpServer(
     {
       title: "Send Rich Message",
       description:
-        "Send a rich Markdown/HTML message with automatic >4000 char tag-safe chunking, tables, spoilers (||secret||), expandable quotes (>> line), and optional inline buttons.",
+        "Send a rich Markdown/HTML message with automatic >4000 char tag-safe chunking, CJK-aligned tables, spoilers (||secret||), expandable quotes (>> line), and optional inline buttons.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -294,7 +384,9 @@ export function createTeleCraftMcpServer(
         text: z.string(),
         parse_mode: z.enum(["markdown", "html", "plain"]).optional(),
         buttons: buttonRowsSchema,
-        disable_web_page_preview: z.boolean().optional()
+        disable_web_page_preview: z.boolean().optional(),
+        protect_content: z.boolean().optional().describe("Prevent forwarding/saving of the message"),
+        disable_notification: z.boolean().optional().describe("Send silently without notification sound")
       }
     },
     async (args) =>
@@ -306,7 +398,9 @@ export function createTeleCraftMcpServer(
           text: args.text,
           parseMode: args.parse_mode,
           buttons: args.buttons,
-          disableWebPagePreview: args.disable_web_page_preview
+          disableWebPagePreview: args.disable_web_page_preview,
+          protectContent: args.protect_content,
+          disableNotification: args.disable_notification
         })
       )
   );
@@ -316,6 +410,7 @@ export function createTeleCraftMcpServer(
     {
       title: "Edit Message",
       description: "Edit an existing bot message in-place with updated Markdown/HTML and inline buttons.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         message_id: z.number().int(),
@@ -343,6 +438,7 @@ export function createTeleCraftMcpServer(
     {
       title: "Delete Message",
       description: "Delete a message from the chat (e.g. cleanup temporary prompts).",
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         message_id: z.number().int()
@@ -363,6 +459,7 @@ export function createTeleCraftMcpServer(
       title: "Send Chat Action",
       description:
         "Show native Telegram status indicator in the chat header (typing, upload_photo, upload_document, record_voice, etc.).",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -401,7 +498,8 @@ export function createTeleCraftMcpServer(
     {
       title: "Send Structured Rich Card",
       description:
-        "Send a structured card with badge, title, subtitle, Markdown body, key-value fields, collapsible expandable details, footer, and inline keyboard buttons (callback, URL, copy_text, web_app).",
+        "Send a structured card with badge, title, subtitle, Markdown body, key-value fields (supports inline layout), collapsible expandable details, footer, and inline keyboard buttons (callback, URL, copy_text, web_app).",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -415,7 +513,10 @@ export function createTeleCraftMcpServer(
         details_title: z.string().optional(),
         footer: z.string().optional(),
         buttons: buttonRowsSchema,
-        parse_mode: z.enum(["markdown", "html", "plain"]).optional()
+        parse_mode: z.enum(["markdown", "html", "plain"]).optional(),
+        disable_web_page_preview: z.boolean().optional(),
+        protect_content: z.boolean().optional(),
+        disable_notification: z.boolean().optional()
       }
     },
     async (args) =>
@@ -433,7 +534,10 @@ export function createTeleCraftMcpServer(
           detailsTitle: args.details_title,
           footer: args.footer,
           buttons: args.buttons,
-          parseMode: args.parse_mode
+          parseMode: args.parse_mode,
+          disableWebPagePreview: args.disable_web_page_preview,
+          protectContent: args.protect_content,
+          disableNotification: args.disable_notification
         })
       )
   );
@@ -443,7 +547,8 @@ export function createTeleCraftMcpServer(
     {
       title: "Ask Human Approval",
       description:
-        "Use before destructive, costly, or high-stakes actions. Sends a styled approval card with Approve/Reject (and optional extra) buttons, waits for the user's tap, and automatically updates the card with the outcome.",
+        "Use before destructive, costly, or high-stakes actions. Sends a styled approval card with Approve/Reject (and optional extra) buttons, optional allowed_user_ids guard for group chats, waits for the user's tap, and automatically updates the card with the outcome.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -455,8 +560,15 @@ export function createTeleCraftMcpServer(
         approve_label: z.string().optional(),
         reject_label: z.string().optional(),
         extra_actions: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+        allowed_user_ids: z
+          .array(z.number().int())
+          .optional()
+          .describe("Restrict approval taps to specific Telegram user IDs (unauthorized users see a toast)"),
+        resolve_update_mode: z.enum(["edit", "keep"]).optional(),
         wait: z.boolean().optional().describe("Wait for button tap (default true)"),
-        timeout_ms: z.number().int().positive().optional().describe("Timeout in ms (default 120000)")
+        timeout_ms: z.number().int().positive().optional().describe("Timeout in ms (default 120000)"),
+        protect_content: z.boolean().optional(),
+        disable_notification: z.boolean().optional()
       }
     },
     async (args) =>
@@ -472,8 +584,12 @@ export function createTeleCraftMcpServer(
           approveLabel: args.approve_label,
           rejectLabel: args.reject_label,
           extraActions: args.extra_actions,
+          allowedUserIds: args.allowed_user_ids,
+          resolveUpdateMode: args.resolve_update_mode,
           wait: args.wait,
-          timeoutMs: args.timeout_ms
+          timeoutMs: args.timeout_ms,
+          protectContent: args.protect_content,
+          disableNotification: args.disable_notification
         })
       )
   );
@@ -484,6 +600,7 @@ export function createTeleCraftMcpServer(
       title: "Ask User Choice via Inline Buttons",
       description:
         "Use instead of asking the user to type '1' or 'option A'. Renders a button grid and optionally waits for the user's selection, editing the message to confirm the choice.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -492,8 +609,15 @@ export function createTeleCraftMcpServer(
         body: z.string().optional(),
         options: z.array(z.object({ id: z.string(), label: z.string() })).min(1),
         columns: z.number().int().min(1).max(4).optional(),
+        allowed_user_ids: z
+          .array(z.number().int())
+          .optional()
+          .describe("Restrict selection taps to specific Telegram user IDs"),
+        resolve_update_mode: z.enum(["edit", "keep"]).optional(),
         wait: z.boolean().optional(),
-        timeout_ms: z.number().int().positive().optional()
+        timeout_ms: z.number().int().positive().optional(),
+        protect_content: z.boolean().optional(),
+        disable_notification: z.boolean().optional()
       }
     },
     async (args) =>
@@ -506,8 +630,12 @@ export function createTeleCraftMcpServer(
           body: args.body,
           options: args.options,
           columns: args.columns,
+          allowedUserIds: args.allowed_user_ids,
+          resolveUpdateMode: args.resolve_update_mode,
           wait: args.wait,
-          timeoutMs: args.timeout_ms
+          timeoutMs: args.timeout_ms,
+          protectContent: args.protect_content,
+          disableNotification: args.disable_notification
         })
       )
   );
@@ -517,10 +645,21 @@ export function createTeleCraftMcpServer(
     {
       title: "Wait for Telegram Event",
       description:
-        "Wait for the next incoming Telegram event matching filters (message reply, callback_query, reaction, poll_answer, or web_app_data).",
+        "Wait for the next incoming Telegram event matching filters (message reply, edited_message, callback_query, reaction, poll_answer, web_app_data, or stop_generation).",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         types: z
-          .array(z.enum(["message", "callback_query", "reaction", "poll_answer", "web_app_data"]))
+          .array(
+            z.enum([
+              "message",
+              "edited_message",
+              "callback_query",
+              "reaction",
+              "poll_answer",
+              "web_app_data",
+              "stop_generation"
+            ])
+          )
           .optional(),
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -557,6 +696,7 @@ export function createTeleCraftMcpServer(
       title: "Set Emoji Reaction",
       description:
         "React to a message with an emoji (e.g. 👀 when reading, ⚡ while running, ✅ when done, 🔥/👍 for praise) or pass an empty array to clear reactions.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         message_id: z.number().int(),
@@ -580,10 +720,21 @@ export function createTeleCraftMcpServer(
     {
       title: "Get Recent Captured Events",
       description:
-        "Inspect recent captured Telegram events (messages, button clicks, emoji reactions, poll answers, Mini App web_app_data).",
+        "Inspect recent captured Telegram events (messages, edited_message, button clicks, emoji reactions, poll answers, Mini App web_app_data, stop_generation).",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         types: z
-          .array(z.enum(["message", "callback_query", "reaction", "poll_answer", "web_app_data"]))
+          .array(
+            z.enum([
+              "message",
+              "edited_message",
+              "callback_query",
+              "reaction",
+              "poll_answer",
+              "web_app_data",
+              "stop_generation"
+            ])
+          )
           .optional(),
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -608,6 +759,7 @@ export function createTeleCraftMcpServer(
     {
       title: "Pin or Unpin Message",
       description: "Pin an important summary/dashboard card or unpin a message in the chat.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         message_id: z.number().int().optional(),
@@ -646,6 +798,7 @@ export function createTeleCraftMcpServer(
       title: "Send Native Poll or Quiz",
       description:
         "Use for group decisions, multi-choice surveys, or interactive educational quizzes with explanations.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -683,6 +836,7 @@ export function createTeleCraftMcpServer(
     {
       title: "Stop Poll and Tally Results",
       description: "Close an active poll and return vote counts and percentages.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         message_id: z.number().int()
@@ -706,6 +860,7 @@ export function createTeleCraftMcpServer(
       title: "Create Forum Topic",
       description:
         "Use in supergroups with Topics enabled to spin up a dedicated workspace thread for a project, incident, or feature.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         name: z.string().min(1).max(128),
@@ -731,6 +886,7 @@ export function createTeleCraftMcpServer(
     {
       title: "Manage Forum Topic",
       description: "Edit, close, reopen, or delete a Telegram forum topic by thread_id.",
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int(),
@@ -772,6 +928,7 @@ export function createTeleCraftMcpServer(
       title: "Set Bot Slash Command Menu",
       description:
         "Register Telegram's native `/` command menu so users can autocomplete your agent's capabilities.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         commands: z.array(
           z.object({
@@ -803,6 +960,7 @@ export function createTeleCraftMcpServer(
       title: "Get Bot & Chat Metadata",
       description:
         "Inspect bot profile (getMe) and target chat metadata (is_forum, title, type, permissions) to adapt UX appropriately.",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema
       }
@@ -818,18 +976,21 @@ export function createTeleCraftMcpServer(
     {
       title: "Send Media or File",
       description:
-        "Send a photo, document, audio, voice note, video, or sticker from a local file path, URL, or Telegram file_id, with optional spoiler blur and Markdown caption.",
+        "Send a photo, document, audio, voice note, video, or sticker from a local file path, HTTPS URL, data:/base64: URI, or Telegram file_id, with optional spoiler blur and tag-safe Markdown caption.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
         reply_to_message_id: z.number().int().optional(),
         type: z.enum(["photo", "document", "audio", "voice", "video", "sticker"]),
-        source: z.string().describe("Local file path, HTTP(S) URL, or Telegram file_id"),
+        source: z.string().describe("Local file path, HTTP(S) URL, data:/base64: URI, or Telegram file_id"),
         filename: z.string().optional(),
         caption: z.string().optional(),
         parse_mode: z.enum(["markdown", "html", "plain"]).optional(),
         has_spoiler: z.boolean().optional(),
-        buttons: buttonRowsSchema
+        buttons: buttonRowsSchema,
+        protect_content: z.boolean().optional(),
+        disable_notification: z.boolean().optional()
       }
     },
     async (args) =>
@@ -844,7 +1005,9 @@ export function createTeleCraftMcpServer(
           caption: args.caption,
           parseMode: args.parse_mode,
           hasSpoiler: args.has_spoiler,
-          buttons: args.buttons
+          buttons: args.buttons,
+          protectContent: args.protect_content,
+          disableNotification: args.disable_notification
         })
       )
   );
@@ -854,6 +1017,7 @@ export function createTeleCraftMcpServer(
     {
       title: "Send Grouped Media Album",
       description: "Send 2-10 photos/videos/documents/audio files grouped cleanly as a Telegram album.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -863,13 +1027,16 @@ export function createTeleCraftMcpServer(
             z.object({
               type: z.enum(["photo", "video", "document", "audio"]),
               source: z.string(),
+              filename: z.string().optional(),
               caption: z.string().optional(),
               has_spoiler: z.boolean().optional()
             })
           )
           .min(2)
           .max(10),
-        parse_mode: z.enum(["markdown", "html", "plain"]).optional()
+        parse_mode: z.enum(["markdown", "html", "plain"]).optional(),
+        protect_content: z.boolean().optional(),
+        disable_notification: z.boolean().optional()
       }
     },
     async (args) =>
@@ -881,10 +1048,13 @@ export function createTeleCraftMcpServer(
           items: args.items.map((it) => ({
             type: it.type,
             source: it.source,
+            filename: it.filename,
             caption: it.caption,
             hasSpoiler: it.has_spoiler
           })),
-          parseMode: args.parse_mode
+          parseMode: args.parse_mode,
+          protectContent: args.protect_content,
+          disableNotification: args.disable_notification
         })
       )
   );
@@ -894,7 +1064,8 @@ export function createTeleCraftMcpServer(
     {
       title: "Launch Interactive Telegram Mini App",
       description:
-        "Spin up a Telegram-themed WebApp page for rich artifacts, dynamic JSON forms, or visual diff approvals, and send a button to open it directly inside Telegram.",
+        "Spin up a Telegram-themed WebApp page for rich artifacts, dynamic JSON forms, visual diff approvals, or KPI dashboards, and send a button to open it directly inside Telegram. Set wait: true to await user submission directly.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       inputSchema: {
         chat_id: chatIdSchema,
         thread_id: z.number().int().optional(),
@@ -902,6 +1073,8 @@ export function createTeleCraftMcpServer(
         message_text: z.string().optional(),
         button_text: z.string().optional(),
         attach_to_menu: z.boolean().optional(),
+        wait: z.boolean().optional().describe("Wait for user submission via /api/submit or web_app_data"),
+        timeout_ms: z.number().int().positive().optional().describe("Timeout in ms when wait is true (default 120000)"),
         spec: z.discriminatedUnion("kind", [
           z.object({
             kind: z.literal("artifact"),
@@ -936,6 +1109,37 @@ export function createTeleCraftMcpServer(
             filePath: z.string().optional(),
             diff: z.string(),
             metadata: z.record(z.string()).optional()
+          }),
+          z.object({
+            kind: z.literal("dashboard"),
+            title: z.string(),
+            subtitle: z.string().optional(),
+            metrics: z.array(
+              z.object({
+                label: z.string(),
+                value: z.string(),
+                delta: z.string().optional(),
+                tone: z.enum(["neutral", "ok", "warn", "danger"]).optional()
+              })
+            ),
+            rows: z
+              .array(
+                z.object({
+                  label: z.string(),
+                  value: z.string(),
+                  status: z.string().optional()
+                })
+              )
+              .optional(),
+            actions: z
+              .array(
+                z.object({
+                  id: z.string(),
+                  label: z.string(),
+                  style: z.enum(["primary", "secondary", "ok", "danger"]).optional()
+                })
+              )
+              .optional()
           })
         ])
       }
@@ -949,6 +1153,8 @@ export function createTeleCraftMcpServer(
           messageText: args.message_text,
           buttonText: args.button_text,
           attachToMenu: args.attach_to_menu,
+          wait: args.wait,
+          timeoutMs: args.timeout_ms,
           spec: args.spec as MiniAppSpec
         })
       )
